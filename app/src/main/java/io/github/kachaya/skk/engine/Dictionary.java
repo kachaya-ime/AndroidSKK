@@ -8,6 +8,7 @@ import io.github.kachaya.skk.BuildConfig;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -15,8 +16,6 @@ import java.io.OutputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
-import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -200,7 +199,7 @@ public class Dictionary {
         }
 
         try (InputStream is = context.getAssets().open(MAIN_DICT + ".db");
-             OutputStream os = Files.newOutputStream(Paths.get(dbFileName))) {
+             OutputStream os = new FileOutputStream(dbFile)) {
             byte[] buf = new byte[16 * 1024];
             int size;
             while ((size = is.read(buf)) > 0) {

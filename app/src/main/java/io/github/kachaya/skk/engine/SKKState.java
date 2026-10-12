@@ -52,13 +52,13 @@ public interface SKKState {
     boolean processKey(SKKEngine context, int code);
 
     /**
-     * Ctrl キーと同時押しのキー入力を、現在の状態に従って処理します。
+     * ショートカットキーアクション（CtrlやShift等）を、現在の状態に従って処理します。
      *
      * @param context SKK エンジンのコンテキスト
-     * @param action  割り当てられている CtrlAction
+     * @param action  割り当てられている ShortcutAction
      * @return イベントを消費した場合は true
      */
-    boolean processCtrlKey(SKKEngine context, CtrlAction action);
+    boolean processShortcutAction(SKKEngine context, ShortcutAction action);
 
     /**
      * Tab キーの入力を処理します。主に変換候補の選択や補完に使用されます。

@@ -20,20 +20,20 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import io.github.kachaya.skk.engine.CtrlAction;
-import io.github.kachaya.skk.engine.CtrlShortcutManager;
+import io.github.kachaya.skk.engine.KeyShortcutManager;
+import io.github.kachaya.skk.engine.ShortcutAction;
 
 /**
- * Ctrl キーショートカットの設定・カスタマイズを行うアクティビティです。
+ * キーショートカットの設定・カスタマイズを行うアクティビティです。
  */
-public class CtrlShortcutActivity extends AppCompatActivity {
+public class ShortcutActivity extends AppCompatActivity {
 
     /** カスタマイズ可能なアクションのリスト。 */
-    private static final CtrlAction[] CUSTOMIZABLE_ACTIONS = CtrlAction.values();
+    private static final ShortcutAction[] CUSTOMIZABLE_ACTIONS = ShortcutAction.values();
 
     private ListView mListView;
     private ShortcutAdapter mAdapter;
-    private Map<Integer, CtrlAction> mMappings;
+    private Map<Integer, ShortcutAction> mMappings;
 
     /**
      * リストビューに表示するショートカット設定の 1 項目を表すデータクラスです。
@@ -62,11 +62,11 @@ public class CtrlShortcutActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_ctrl_shortcut);
+        setContentView(R.layout.activity_shortcut);
 
         ActionBar actionBar = getSupportActionBar();
         if (actionBar != null) {
-            actionBar.setTitle("Ctrlキーショートカットの設定");
+            actionBar.setTitle("ショートカットキーの設定");
             actionBar.setDisplayHomeAsUpEnabled(true);
         }
 
@@ -93,54 +93,79 @@ public class CtrlShortcutActivity extends AppCompatActivity {
      * SharedPreferences から設定を読み込み、リスト表示用のデータを構築します。
      */
     private void loadData() {
-        mMappings = CtrlShortcutManager.loadMappings(this);
+        mMappings = KeyShortcutManager.loadMappings(this);
         List<ShortcutItem> items = new ArrayList<>();
 
-        // 特殊キー: Ctrl + Space, Ctrl + Enter, Ctrl + Backspace
+        // 特殊キー: Ctrl + Space, Ctrl + Enter, Ctrl + Tab, Ctrl + Backspace
         int[] specialKeys = new int[]{
                 KeyEvent.KEYCODE_SPACE,
                 KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_TAB,
                 KeyEvent.KEYCODE_DEL
         };
         String[] specialTitles = new String[]{
                 "Ctrl + Space",
                 "Ctrl + Enter",
+                "Ctrl + Tab",
                 "Ctrl + Backspace"
         };
 
         for (int i = 0; i < specialKeys.length; i++) {
             int key = specialKeys[i];
-            boolean isReserved = CtrlShortcutManager.isSystemReserved(key);
-            boolean isSkkStandard = CtrlShortcutManager.isSkkStandardReserved(key);
+            boolean isReserved = KeyShortcutManager.isSystemReserved(key);
+            boolean isSkkStandard = KeyShortcutManager.isSkkStandardReserved(key);
             String summary;
             if (isReserved) {
-                summary = CtrlShortcutManager.getReservedLabel(key);
+                summary = KeyShortcutManager.getReservedLabel(key);
             } else if (isSkkStandard) {
-                summary = CtrlShortcutManager.getSkkStandardLabel(key);
+                summary = KeyShortcutManager.getSkkStandardLabel(key);
             } else {
-                CtrlAction action = mMappings.get(key);
+                ShortcutAction action = mMappings.get(key);
                 if (action == null) {
-                    action = CtrlAction.NONE;
+                    action = ShortcutAction.NONE;
                 }
                 summary = action.getLabel();
             }
             items.add(new ShortcutItem(key, specialTitles[i], isReserved, isSkkStandard, summary));
         }
 
+        // Shift 特殊キー: Shift + Space, Shift + Enter, Shift + Tab, Shift + Backspace
+        int[] shiftSpecialKeys = new int[]{
+                KeyEvent.KEYCODE_SPACE | KeyShortcutManager.SHIFT_MASK,
+                KeyEvent.KEYCODE_ENTER | KeyShortcutManager.SHIFT_MASK,
+                KeyEvent.KEYCODE_TAB | KeyShortcutManager.SHIFT_MASK,
+                KeyEvent.KEYCODE_DEL | KeyShortcutManager.SHIFT_MASK
+        };
+        String[] shiftSpecialTitles = new String[]{
+                "Shift + Space",
+                "Shift + Enter",
+                "Shift + Tab",
+                "Shift + Backspace"
+        };
+
+        for (int i = 0; i < shiftSpecialKeys.length; i++) {
+            int key = shiftSpecialKeys[i];
+            ShortcutAction action = mMappings.get(key);
+            if (action == null) {
+                action = ShortcutAction.NONE;
+            }
+            items.add(new ShortcutItem(key, shiftSpecialTitles[i], false, false, action.getLabel()));
+        }
+
         for (int keyCode = KeyEvent.KEYCODE_A; keyCode <= KeyEvent.KEYCODE_Z; keyCode++) {
             char letter = (char) ('A' + keyCode - KeyEvent.KEYCODE_A);
             String title = "Ctrl + " + letter;
-            boolean isReserved = CtrlShortcutManager.isSystemReserved(keyCode);
-            boolean isSkkStandard = CtrlShortcutManager.isSkkStandardReserved(keyCode);
+            boolean isReserved = KeyShortcutManager.isSystemReserved(keyCode);
+            boolean isSkkStandard = KeyShortcutManager.isSkkStandardReserved(keyCode);
             String summary;
             if (isReserved) {
-                summary = CtrlShortcutManager.getReservedLabel(keyCode);
+                summary = KeyShortcutManager.getReservedLabel(keyCode);
             } else if (isSkkStandard) {
-                summary = CtrlShortcutManager.getSkkStandardLabel(keyCode);
+                summary = KeyShortcutManager.getSkkStandardLabel(keyCode);
             } else {
-                CtrlAction action = mMappings.get(keyCode);
+                ShortcutAction action = mMappings.get(keyCode);
                 if (action == null) {
-                    action = CtrlAction.NONE;
+                    action = ShortcutAction.NONE;
                 }
                 summary = action.getLabel();
             }
@@ -159,9 +184,9 @@ public class CtrlShortcutActivity extends AppCompatActivity {
     private void showActionChoiceDialog(ShortcutItem item) {
         String[] labels = new String[CUSTOMIZABLE_ACTIONS.length];
         int currentIndex = 0;
-        CtrlAction currentAction = mMappings.get(item.keyCode);
+        ShortcutAction currentAction = mMappings.get(item.keyCode);
         if (currentAction == null) {
-            currentAction = CtrlAction.NONE;
+            currentAction = ShortcutAction.NONE;
         }
 
         for (int i = 0; i < CUSTOMIZABLE_ACTIONS.length; i++) {
@@ -174,9 +199,9 @@ public class CtrlShortcutActivity extends AppCompatActivity {
         new AlertDialog.Builder(this)
                 .setTitle(item.title + " の機能設定")
                 .setSingleChoiceItems(labels, currentIndex, (dialog, which) -> {
-                    CtrlAction selectedAction = CUSTOMIZABLE_ACTIONS[which];
+                    ShortcutAction selectedAction = CUSTOMIZABLE_ACTIONS[which];
                     mMappings.put(item.keyCode, selectedAction);
-                    CtrlShortcutManager.saveMappings(this, mMappings);
+                    KeyShortcutManager.saveMappings(this, mMappings);
                     loadData();
                     dialog.dismiss();
                 })
@@ -186,7 +211,7 @@ public class CtrlShortcutActivity extends AppCompatActivity {
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
-        getMenuInflater().inflate(R.menu.ctrl_shortcut_menu, menu);
+        getMenuInflater().inflate(R.menu.shortcut_menu, menu);
         return true;
     }
 
@@ -199,9 +224,9 @@ public class CtrlShortcutActivity extends AppCompatActivity {
         } else if (id == R.id.menu_reset_defaults) {
             new AlertDialog.Builder(this)
                     .setTitle("初期値に戻す")
-                    .setMessage("すべてのCtrlキーショートカットの設定を初期状態に戻しますか？")
+                    .setMessage("すべてのキーショートカットの設定を初期状態に戻しますか？")
                     .setPositiveButton("リセット", (dialog, which) -> {
-                        CtrlShortcutManager.resetToDefaults(this);
+                        KeyShortcutManager.resetToDefaults(this);
                         loadData();
                         Toast.makeText(this, "設定を初期状態に戻しました", Toast.LENGTH_SHORT).show();
                     })
@@ -218,7 +243,7 @@ public class CtrlShortcutActivity extends AppCompatActivity {
     private class ShortcutAdapter extends ArrayAdapter<ShortcutItem> {
 
         ShortcutAdapter(List<ShortcutItem> items) {
-            super(CtrlShortcutActivity.this, R.layout.item_ctrl_shortcut, items);
+            super(ShortcutActivity.this, R.layout.item_shortcut, items);
         }
 
         @NonNull
@@ -226,7 +251,7 @@ public class CtrlShortcutActivity extends AppCompatActivity {
         public View getView(int position, View convertView, @NonNull ViewGroup parent) {
             View view = convertView;
             if (view == null) {
-                view = getLayoutInflater().inflate(R.layout.item_ctrl_shortcut, parent, false);
+                view = getLayoutInflater().inflate(R.layout.item_shortcut, parent, false);
             }
 
             ShortcutItem item = getItem(position);

@@ -12,11 +12,12 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Ctrl キーショートカット（Ctrl+アルファベット）のカスタマイズ設定を管理するクラスです。
+ * キーショートカット（Ctrl+アルファベット、Shift+特殊キー等）のカスタマイズ設定を管理するクラスです。
  */
-public class CtrlShortcutManager {
+public class KeyShortcutManager {
 
     public static final String PREF_KEY = "ctrl_shortcuts_config";
+    public static final int SHIFT_MASK = 0x10000;
 
     /**
      * システムで予約されている Ctrl キー組み合わせ（Ctrl+A, Ctrl+C など）かどうかを判定します。
@@ -114,53 +115,59 @@ public class CtrlShortcutManager {
     /**
      * デフォルトのキー割り当てマップを取得します。
      *
-     * @return キーコードと CtrlAction のデフォルトマップ
+     * @return キーコードと ShortcutAction のデフォルトマップ
      */
-    public static Map<Integer, CtrlAction> getDefaultMappings() {
-        Map<Integer, CtrlAction> defaults = new HashMap<>();
-        defaults.put(KeyEvent.KEYCODE_B, CtrlAction.CURSOR_LEFT);
-        defaults.put(KeyEvent.KEYCODE_F, CtrlAction.CURSOR_RIGHT);
-        defaults.put(KeyEvent.KEYCODE_P, CtrlAction.CURSOR_UP);
-        defaults.put(KeyEvent.KEYCODE_N, CtrlAction.CURSOR_DOWN);
-        defaults.put(KeyEvent.KEYCODE_D, CtrlAction.FORWARD_DELETE);
-        defaults.put(KeyEvent.KEYCODE_H, CtrlAction.DELETE_CHAR);
-        defaults.put(KeyEvent.KEYCODE_E, CtrlAction.LINE_END);
-        defaults.put(KeyEvent.KEYCODE_K, CtrlAction.KILL_LINE);
-        defaults.put(KeyEvent.KEYCODE_S, CtrlAction.LAUNCH_SETTINGS);
-        defaults.put(KeyEvent.KEYCODE_O, CtrlAction.OPEN_EMOJI);
-        defaults.put(KeyEvent.KEYCODE_J, CtrlAction.KANA_KEY);
-        defaults.put(KeyEvent.KEYCODE_G, CtrlAction.CANCEL);
-        defaults.put(KeyEvent.KEYCODE_Q, CtrlAction.TOGGLE_KANA);
-        defaults.put(KeyEvent.KEYCODE_U, CtrlAction.RE_CONVERSION);
-        defaults.put(KeyEvent.KEYCODE_L, CtrlAction.CONVERT_PREV_WORD);
-        defaults.put(KeyEvent.KEYCODE_R, CtrlAction.CONVERT_NEXT_WORD);
-        defaults.put(KeyEvent.KEYCODE_W, CtrlAction.KILL_WORD_BACKWARD);
-        defaults.put(KeyEvent.KEYCODE_I, CtrlAction.COMPLETION);
-        defaults.put(KeyEvent.KEYCODE_SPACE, CtrlAction.TOGGLE_EN_JP);
-        defaults.put(KeyEvent.KEYCODE_ENTER, CtrlAction.NONE);
-        defaults.put(KeyEvent.KEYCODE_DEL, CtrlAction.KILL_LINE_BACKWARD);
+    public static Map<Integer, ShortcutAction> getDefaultMappings() {
+        Map<Integer, ShortcutAction> defaults = new HashMap<>();
+        defaults.put(KeyEvent.KEYCODE_B, ShortcutAction.CURSOR_LEFT);
+        defaults.put(KeyEvent.KEYCODE_F, ShortcutAction.CURSOR_RIGHT);
+        defaults.put(KeyEvent.KEYCODE_P, ShortcutAction.CURSOR_UP);
+        defaults.put(KeyEvent.KEYCODE_N, ShortcutAction.CURSOR_DOWN);
+        defaults.put(KeyEvent.KEYCODE_D, ShortcutAction.FORWARD_DELETE);
+        defaults.put(KeyEvent.KEYCODE_H, ShortcutAction.DELETE_CHAR);
+        defaults.put(KeyEvent.KEYCODE_E, ShortcutAction.LINE_END);
+        defaults.put(KeyEvent.KEYCODE_K, ShortcutAction.KILL_LINE);
+        defaults.put(KeyEvent.KEYCODE_S, ShortcutAction.LAUNCH_SETTINGS);
+        defaults.put(KeyEvent.KEYCODE_O, ShortcutAction.OPEN_EMOJI);
+        defaults.put(KeyEvent.KEYCODE_J, ShortcutAction.KANA_KEY);
+        defaults.put(KeyEvent.KEYCODE_G, ShortcutAction.CANCEL);
+        defaults.put(KeyEvent.KEYCODE_Q, ShortcutAction.TOGGLE_KANA);
+        defaults.put(KeyEvent.KEYCODE_U, ShortcutAction.RE_CONVERSION);
+        defaults.put(KeyEvent.KEYCODE_L, ShortcutAction.CONVERT_PREV_WORD);
+        defaults.put(KeyEvent.KEYCODE_R, ShortcutAction.CONVERT_NEXT_WORD);
+        defaults.put(KeyEvent.KEYCODE_W, ShortcutAction.KILL_WORD_BACKWARD);
+        defaults.put(KeyEvent.KEYCODE_I, ShortcutAction.COMPLETION);
+        defaults.put(KeyEvent.KEYCODE_SPACE, ShortcutAction.NONE);
+        defaults.put(KeyEvent.KEYCODE_ENTER, ShortcutAction.NONE);
+        defaults.put(KeyEvent.KEYCODE_TAB, ShortcutAction.NONE);
+        defaults.put(KeyEvent.KEYCODE_DEL, ShortcutAction.KILL_LINE_BACKWARD);
+
+        defaults.put(KeyEvent.KEYCODE_SPACE | SHIFT_MASK, ShortcutAction.OPEN_EMOJI);
+        defaults.put(KeyEvent.KEYCODE_ENTER | SHIFT_MASK, ShortcutAction.INSERT_NEWLINE);
+        defaults.put(KeyEvent.KEYCODE_TAB | SHIFT_MASK, ShortcutAction.NONE);
+        defaults.put(KeyEvent.KEYCODE_DEL | SHIFT_MASK, ShortcutAction.FORWARD_DELETE);
         return defaults;
     }
 
     /**
-     * 設定から現在の Ctrl キー割り当てマップを読み込みます。
+     * 設定から現在のショートカット割り当てマップを読み込みます。
      *
      * @param context コンテキスト
-     * @return キーコードと CtrlAction のマップ
+     * @return キーコードと ShortcutAction のマップ
      */
-    public static Map<Integer, CtrlAction> loadMappings(Context context) {
+    public static Map<Integer, ShortcutAction> loadMappings(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         return loadMappings(prefs);
     }
 
     /**
-     * SharedPreferences から現在の Ctrl キー割り当てマップを読み込みます。
+     * SharedPreferences から現在のショートカット割り当てマップを読み込みます。
      *
      * @param prefs SharedPreferences
-     * @return キーコードと CtrlAction のマップ
+     * @return キーコードと ShortcutAction のマップ
      */
-    public static Map<Integer, CtrlAction> loadMappings(SharedPreferences prefs) {
-        Map<Integer, CtrlAction> mappings = getDefaultMappings();
+    public static Map<Integer, ShortcutAction> loadMappings(SharedPreferences prefs) {
+        Map<Integer, ShortcutAction> mappings = getDefaultMappings();
         String jsonStr = prefs.getString(PREF_KEY, null);
         if (jsonStr == null || jsonStr.isEmpty()) {
             return mappings;
@@ -175,17 +182,32 @@ public class CtrlShortcutManager {
                 String keyStr = String.valueOf(letter);
                 if (json.has(keyStr)) {
                     String actionId = json.getString(keyStr);
-                    mappings.put(keyCode, CtrlAction.fromId(actionId));
+                    mappings.put(keyCode, ShortcutAction.fromId(actionId));
                 }
             }
             if (json.has("SPACE")) {
-                mappings.put(KeyEvent.KEYCODE_SPACE, CtrlAction.fromId(json.getString("SPACE")));
+                mappings.put(KeyEvent.KEYCODE_SPACE, ShortcutAction.fromId(json.getString("SPACE")));
             }
             if (json.has("ENTER")) {
-                mappings.put(KeyEvent.KEYCODE_ENTER, CtrlAction.fromId(json.getString("ENTER")));
+                mappings.put(KeyEvent.KEYCODE_ENTER, ShortcutAction.fromId(json.getString("ENTER")));
+            }
+            if (json.has("TAB")) {
+                mappings.put(KeyEvent.KEYCODE_TAB, ShortcutAction.fromId(json.getString("TAB")));
             }
             if (json.has("DEL")) {
-                mappings.put(KeyEvent.KEYCODE_DEL, CtrlAction.fromId(json.getString("DEL")));
+                mappings.put(KeyEvent.KEYCODE_DEL, ShortcutAction.fromId(json.getString("DEL")));
+            }
+            if (json.has("SHIFT_SPACE")) {
+                mappings.put(KeyEvent.KEYCODE_SPACE | SHIFT_MASK, ShortcutAction.fromId(json.getString("SHIFT_SPACE")));
+            }
+            if (json.has("SHIFT_ENTER")) {
+                mappings.put(KeyEvent.KEYCODE_ENTER | SHIFT_MASK, ShortcutAction.fromId(json.getString("SHIFT_ENTER")));
+            }
+            if (json.has("SHIFT_TAB")) {
+                mappings.put(KeyEvent.KEYCODE_TAB | SHIFT_MASK, ShortcutAction.fromId(json.getString("SHIFT_TAB")));
+            }
+            if (json.has("SHIFT_DEL")) {
+                mappings.put(KeyEvent.KEYCODE_DEL | SHIFT_MASK, ShortcutAction.fromId(json.getString("SHIFT_DEL")));
             }
         } catch (Exception ignored) {
         }
@@ -193,26 +215,26 @@ public class CtrlShortcutManager {
     }
 
     /**
-     * Ctrl キー割り当てマップを設定に保存します。
+     * ショートカット割り当てマップを設定に保存します。
      *
      * @param context  コンテキスト
-     * @param mappings キーコードと CtrlAction のマップ
+     * @param mappings キーコードと ShortcutAction のマップ
      */
-    public static void saveMappings(Context context, Map<Integer, CtrlAction> mappings) {
+    public static void saveMappings(Context context, Map<Integer, ShortcutAction> mappings) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         saveMappings(prefs, mappings);
     }
 
     /**
-     * Ctrl キー割り当てマップを SharedPreferences に保存します。
+     * ショートカット割り当てマップを SharedPreferences に保存します。
      *
      * @param prefs    SharedPreferences
-     * @param mappings キーコードと CtrlAction のマップ
+     * @param mappings キーコードと ShortcutAction のマップ
      */
-    public static void saveMappings(SharedPreferences prefs, Map<Integer, CtrlAction> mappings) {
+    public static void saveMappings(SharedPreferences prefs, Map<Integer, ShortcutAction> mappings) {
         try {
             JSONObject json = new JSONObject();
-            for (Map.Entry<Integer, CtrlAction> entry : mappings.entrySet()) {
+            for (Map.Entry<Integer, ShortcutAction> entry : mappings.entrySet()) {
                 int code = entry.getKey();
                 if (isSystemReserved(code) || isSkkStandardReserved(code)) {
                     continue;
@@ -221,8 +243,18 @@ public class CtrlShortcutManager {
                     json.put("SPACE", entry.getValue().getId());
                 } else if (code == KeyEvent.KEYCODE_ENTER) {
                     json.put("ENTER", entry.getValue().getId());
+                } else if (code == KeyEvent.KEYCODE_TAB) {
+                    json.put("TAB", entry.getValue().getId());
                 } else if (code == KeyEvent.KEYCODE_DEL) {
                     json.put("DEL", entry.getValue().getId());
+                } else if (code == (KeyEvent.KEYCODE_SPACE | SHIFT_MASK)) {
+                    json.put("SHIFT_SPACE", entry.getValue().getId());
+                } else if (code == (KeyEvent.KEYCODE_ENTER | SHIFT_MASK)) {
+                    json.put("SHIFT_ENTER", entry.getValue().getId());
+                } else if (code == (KeyEvent.KEYCODE_TAB | SHIFT_MASK)) {
+                    json.put("SHIFT_TAB", entry.getValue().getId());
+                } else if (code == (KeyEvent.KEYCODE_DEL | SHIFT_MASK)) {
+                    json.put("SHIFT_DEL", entry.getValue().getId());
                 } else if (code >= KeyEvent.KEYCODE_A && code <= KeyEvent.KEYCODE_Z) {
                     char letter = (char) ('A' + code - KeyEvent.KEYCODE_A);
                     json.put(String.valueOf(letter), entry.getValue().getId());
@@ -234,7 +266,7 @@ public class CtrlShortcutManager {
     }
 
     /**
-     * Ctrl キーショートカットの設定を初期状態にリセットします。
+     * キーショートカットの設定を初期状態にリセットします。
      *
      * @param context コンテキスト
      */

@@ -6,13 +6,13 @@
     android:layout_height="match_parent"
     android:fitsSystemWindows="true"
     android:orientation="vertical"
-    tools:context=".CtrlShortcutActivity">
+    tools:context=".ShortcutActivity">
 
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:padding="16dp"
-        android:text="Ctrlキーとアルファベットキーの組み合わせに割り当てる機能を設定します。"
+        android:text="Ctrlキーおよび特殊キー（Space, Enter, Tab, Backspace等）との組み合わせに割り当てる機能を設定します。"
         android:textAppearance="?android:attr/textAppearanceSmall" />
 
     <ListView

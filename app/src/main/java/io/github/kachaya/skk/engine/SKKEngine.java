@@ -4,21 +4,23 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Resources;
+import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.BackgroundColorSpan;
 import android.text.style.UnderlineSpan;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.view.inputmethod.InputConnection;
 
 import androidx.preference.PreferenceManager;
 
-import java.time.LocalDateTime;
-import java.time.chrono.JapaneseDate;
-import java.time.format.DateTimeFormatter;
+import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
+import java.util.Date;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -109,8 +111,8 @@ public class SKKEngine {
     private boolean mShowAnnotation = true;
     /** 直近の正常な確定情報（再変換用）。 */
     private ConversionInfo mLastConversion = null;
-    /** Ctrl キーショートカットの割り当てマップ。 */
-    private Map<Integer, CtrlAction> mCtrlShortcutMap = null;
+    /** ショートカットキーの割り当てマップ。 */
+    private Map<Integer, ShortcutAction> mShortcutMap = null;
     /** 後から変換（Ctrl-L / Ctrl-R）で抽出され、エディタから削除された元の文字列。キャンセル時に復元するために使用されます。 */
     private String mPostConversionOriginalText = null;
     /** 後から変換がカーソル後であったかどうか（trueの場合はカーソル後、falseの場合はカーソル前）。 */
@@ -240,7 +242,7 @@ public class SKKEngine {
         mRegisterOnLastCandidate = prefs.getBoolean("register_on_last_candidate", true);
         mShowAnnotation = prefs.getBoolean("show_annotation", true);
 
-        mCtrlShortcutMap = CtrlShortcutManager.loadMappings(prefs);
+        mShortcutMap = KeyShortcutManager.loadMappings(prefs);
 
         logI("readPrefs: useKutenJp =" + useKutenJp);
         logI("readPrefs: useToutenJp =" + useToutenJp);
@@ -313,22 +315,36 @@ public class SKKEngine {
      * @param keyCode KeyEventで定義されているキーコード
      * @return イベントを消費した場合は true
      */
-    public boolean processCtrlKey(int keyCode) {
-        if (CtrlShortcutManager.isSystemReserved(keyCode)) {
+    public boolean processShortcutKey(int keyCode) {
+        return processShortcutKey(keyCode, false);
+    }
+
+    /**
+     * ショートカットキー（Ctrl または Shift + 特殊キー）入力を処理します。
+     *
+     * @param keyCode KeyEventで定義されているキーコード
+     * @param isShift Shift修飾キーが付加されているか
+     * @return イベントを消費した場合は true
+     */
+    public boolean processShortcutKey(int keyCode, boolean isShift) {
+        int key = keyCode;
+        if (isShift) {
+            key |= KeyShortcutManager.SHIFT_MASK;
+        } else if (KeyShortcutManager.isSystemReserved(keyCode)) {
             return false;
         }
-        CtrlAction action = (mCtrlShortcutMap != null) ? mCtrlShortcutMap.get(keyCode) : null;
+        ShortcutAction action = (mShortcutMap != null) ? mShortcutMap.get(key) : null;
         if (action == null) {
-            action = CtrlShortcutManager.getDefaultMappings().get(keyCode);
+            action = KeyShortcutManager.getDefaultMappings().get(key);
         }
-        if (action == null || action == CtrlAction.NONE) {
+        if (action == null || action == ShortcutAction.NONE) {
             return false;
         }
-        if (mState.processCtrlKey(this, action)) {
+        if (mState.processShortcutAction(this, action)) {
             updateComposingText();
             return true;
         }
-        if (mMode.processCtrlKey(this, action)) {
+        if (mMode.processShortcutAction(this, action)) {
             updateComposingText();
             return true;
         }
@@ -370,6 +386,20 @@ public class SKKEngine {
      */
     public void sendDownUpKeyEvents(int keyCode) {
         mService.sendDownUpKeyEvents(keyCode);
+    }
+
+    /**
+     * Shift+Enter キーイベントをエディタに送信します（チャットアプリ等での送信なし改行用）。
+     */
+    public void sendShiftEnter() {
+        InputConnection ic = mService.getCurrentInputConnection();
+        if (ic != null) {
+            long now = SystemClock.uptimeMillis();
+            KeyEvent down = new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0, KeyEvent.META_SHIFT_ON);
+            KeyEvent up = new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0, KeyEvent.META_SHIFT_ON);
+            ic.sendKeyEvent(down);
+            ic.sendKeyEvent(up);
+        }
     }
 
     /**
@@ -1767,20 +1797,21 @@ public class SKKEngine {
     /**
      * 日付の動的候補リストを生成します。
      */
-    private List<Candidate> generateDateCandidates(LocalDateTime dt) {
+    private List<Candidate> generateDateCandidates(Calendar cal) {
         List<Candidate> list = new ArrayList<>();
-        list.add(createDynamicCand(dt.format(DateTimeFormatter.ofPattern("yyyy年M月d日"))));
-        list.add(createDynamicCand(dt.format(DateTimeFormatter.ofPattern("yyyy年M月d日(E)", Locale.JAPANESE))));
-        list.add(createDynamicCand(dt.format(DateTimeFormatter.ofPattern("yyyy/MM/dd"))));
-        list.add(createDynamicCand(dt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))));
-        list.add(createDynamicCand(dt.format(DateTimeFormatter.ofPattern("yyyy.M.d"))));
-        list.add(createDynamicCand(dt.format(DateTimeFormatter.ofPattern("M月d日"))));
+        Date date = cal.getTime();
+        list.add(createDynamicCand(new SimpleDateFormat("yyyy年M月d日", Locale.JAPANESE).format(date)));
+        list.add(createDynamicCand(new SimpleDateFormat("yyyy年M月d日(E)", Locale.JAPANESE).format(date)));
+        list.add(createDynamicCand(new SimpleDateFormat("yyyy/MM/dd", Locale.JAPANESE).format(date)));
+        list.add(createDynamicCand(new SimpleDateFormat("yyyy-MM-dd", Locale.JAPANESE).format(date)));
+        list.add(createDynamicCand(new SimpleDateFormat("yyyy.M.d", Locale.JAPANESE).format(date)));
+        list.add(createDynamicCand(new SimpleDateFormat("M月d日", Locale.JAPANESE).format(date)));
 
         try {
-            JapaneseDate jDate = JapaneseDate.from(dt);
-            list.add(createDynamicCand(jDate.format(DateTimeFormatter.ofPattern("Gy年M月d日", Locale.JAPANESE))));
-            list.add(createDynamicCand(jDate.format(DateTimeFormatter.ofPattern("Gy年M月d日(E)", Locale.JAPANESE))));
-            list.add(createDynamicCand(jDate.format(DateTimeFormatter.ofPattern("GGGGGy.M.d", Locale.JAPANESE))));
+            Locale jaJpLocale = new Locale("ja", "JP", "JP");
+            list.add(createDynamicCand(new SimpleDateFormat("Gy年M月d日", jaJpLocale).format(date)));
+            list.add(createDynamicCand(new SimpleDateFormat("Gy年M月d日(E)", jaJpLocale).format(date)));
+            list.add(createDynamicCand(new SimpleDateFormat("GGGGGy.M.d", jaJpLocale).format(date)));
         } catch (Exception ignored) {
         }
         return list;
@@ -1789,15 +1820,16 @@ public class SKKEngine {
     /**
      * 時刻の動的候補リストを生成します。
      */
-    private List<Candidate> generateTimeCandidates(LocalDateTime dt) {
+    private List<Candidate> generateTimeCandidates(Calendar cal) {
         List<Candidate> list = new ArrayList<>();
-        list.add(createDynamicCand(dt.format(DateTimeFormatter.ofPattern("H:mm"))));
-        list.add(createDynamicCand(dt.format(DateTimeFormatter.ofPattern("HH:mm:ss"))));
-        list.add(createDynamicCand(dt.format(DateTimeFormatter.ofPattern("H時m分"))));
-        list.add(createDynamicCand(dt.format(DateTimeFormatter.ofPattern("H時m分s秒"))));
-        list.add(createDynamicCand(dt.format(DateTimeFormatter.ofPattern("a h時m分", Locale.JAPANESE))));
-        list.add(createDynamicCand(dt.format(DateTimeFormatter.ofPattern("a h:mm", Locale.JAPANESE))));
-        list.add(createDynamicCand(dt.format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm"))));
+        Date date = cal.getTime();
+        list.add(createDynamicCand(new SimpleDateFormat("H:mm", Locale.JAPANESE).format(date)));
+        list.add(createDynamicCand(new SimpleDateFormat("HH:mm:ss", Locale.JAPANESE).format(date)));
+        list.add(createDynamicCand(new SimpleDateFormat("H時m分", Locale.JAPANESE).format(date)));
+        list.add(createDynamicCand(new SimpleDateFormat("H時m分s秒", Locale.JAPANESE).format(date)));
+        list.add(createDynamicCand(new SimpleDateFormat("a h時m分", Locale.JAPANESE).format(date)));
+        list.add(createDynamicCand(new SimpleDateFormat("a h:mm", Locale.JAPANESE).format(date)));
+        list.add(createDynamicCand(new SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.JAPANESE).format(date)));
         return list;
     }
 
@@ -1811,36 +1843,43 @@ public class SKKEngine {
         if (key == null) return Collections.emptyList();
 
         List<Candidate> list = new ArrayList<>();
-        LocalDateTime now = LocalDateTime.now();
+        Calendar now = Calendar.getInstance();
 
         if (key.equalsIgnoreCase("today") || key.equalsIgnoreCase("date")) {
             list.addAll(generateDateCandidates(now));
 
         } else if (key.equalsIgnoreCase("tomorrow") || key.equalsIgnoreCase("tdate")) {
-            list.addAll(generateDateCandidates(now.plusDays(1)));
+            Calendar cal = (Calendar) now.clone();
+            cal.add(Calendar.DAY_OF_MONTH, 1);
+            list.addAll(generateDateCandidates(cal));
 
         } else if (key.equalsIgnoreCase("yesterday") || key.equalsIgnoreCase("ydate")) {
-            list.addAll(generateDateCandidates(now.minusDays(1)));
+            Calendar cal = (Calendar) now.clone();
+            cal.add(Calendar.DAY_OF_MONTH, -1);
+            list.addAll(generateDateCandidates(cal));
 
         } else if (key.equalsIgnoreCase("now") || key.equalsIgnoreCase("time")) {
             list.addAll(generateTimeCandidates(now));
 
         } else if (key.equalsIgnoreCase("year")) {
-            list.add(createDynamicCand(now.format(DateTimeFormatter.ofPattern("yyyy年"))));
-            list.add(createDynamicCand(now.format(DateTimeFormatter.ofPattern("yyyy"))));
+            Date date = now.getTime();
+            list.add(createDynamicCand(new SimpleDateFormat("yyyy年", Locale.JAPANESE).format(date)));
+            list.add(createDynamicCand(new SimpleDateFormat("yyyy", Locale.JAPANESE).format(date)));
             try {
-                JapaneseDate jDate = JapaneseDate.from(now);
-                list.add(createDynamicCand(jDate.format(DateTimeFormatter.ofPattern("Gy年", Locale.JAPANESE))));
+                Locale jaJpLocale = new Locale("ja", "JP", "JP");
+                list.add(createDynamicCand(new SimpleDateFormat("Gy年", jaJpLocale).format(date)));
             } catch (Exception ignored) {
             }
 
         } else if (key.equalsIgnoreCase("month")) {
-            list.add(createDynamicCand(now.format(DateTimeFormatter.ofPattern("M月"))));
-            list.add(createDynamicCand(now.format(DateTimeFormatter.ofPattern("MM月"))));
+            Date date = now.getTime();
+            list.add(createDynamicCand(new SimpleDateFormat("M月", Locale.JAPANESE).format(date)));
+            list.add(createDynamicCand(new SimpleDateFormat("MM月", Locale.JAPANESE).format(date)));
 
         } else if (key.equalsIgnoreCase("day")) {
-            list.add(createDynamicCand(now.format(DateTimeFormatter.ofPattern("d日"))));
-            list.add(createDynamicCand(now.format(DateTimeFormatter.ofPattern("dd日"))));
+            Date date = now.getTime();
+            list.add(createDynamicCand(new SimpleDateFormat("d日", Locale.JAPANESE).format(date)));
+            list.add(createDynamicCand(new SimpleDateFormat("dd日", Locale.JAPANESE).format(date)));
         }
 
         return list;

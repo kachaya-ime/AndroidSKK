@@ -3,4 +3,5 @@
     <string name="title_activity_settings">AndroidSKK for PKB の設定</string>
     <string name="title_dictionary_tool">ユーザー学習辞書ツール</string>
     <string name="title_imported_dictionary_tool">外部SKK辞書ツール</string>
+
 </resources>

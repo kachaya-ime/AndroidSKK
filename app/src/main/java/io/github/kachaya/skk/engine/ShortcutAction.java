@@ -1,9 +1,9 @@
 package io.github.kachaya.skk.engine;
 
 /**
- * Ctrl キーとの組み合わせで実行されるアクションの定義です。
+ * ショートカットキー（CtrlやShift組み合わせ）で実行されるアクションの定義です。
  */
-public enum CtrlAction {
+public enum ShortcutAction {
     NONE("none", "なし (割り当てなし)"),
     CURSOR_LEFT("cursor_left", "左移動 / 前候補"),
     CURSOR_RIGHT("cursor_right", "右移動 / 次候補"),
@@ -25,12 +25,13 @@ public enum CtrlAction {
     CONVERT_NEXT_WORD("convert_next_word", "カーソル後のひらがなを変換"),
     DELETE_CHAR("delete_char", "1文字削除"),
     COMPLETION("completion", "補完"),
-    OPEN_EMOJI("open_emoji", "絵文字ピッカーを開く");
+    OPEN_EMOJI("open_emoji", "絵文字ピッカーを開く"),
+    INSERT_NEWLINE("insert_newline", "送信せずに改行 (Shift+Enter)");
 
     private final String mId;
     private final String mLabel;
 
-    CtrlAction(String id, String label) {
+    ShortcutAction(String id, String label) {
         mId = id;
         mLabel = label;
     }
@@ -54,16 +55,16 @@ public enum CtrlAction {
     }
 
     /**
-     * 識別 ID から対応する CtrlAction を取得します。
+     * 識別 ID から対応する ShortcutAction を取得します。
      *
      * @param id 識別 ID 文字列
-     * @return 対応する CtrlAction。該当しない場合は NONE
+     * @return 対応する ShortcutAction。該当しない場合は NONE
      */
-    public static CtrlAction fromId(String id) {
+    public static ShortcutAction fromId(String id) {
         if (id == null) {
             return NONE;
         }
-        for (CtrlAction action : values()) {
+        for (ShortcutAction action : values()) {
             if (action.mId.equals(id)) {
                 return action;
             }

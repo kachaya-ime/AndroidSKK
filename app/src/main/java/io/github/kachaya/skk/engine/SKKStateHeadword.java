@@ -82,7 +82,7 @@ public enum SKKStateHeadword implements SKKState {
      * @return イベントを消費した場合は true
      */
     @Override
-    public boolean processCtrlKey(SKKEngine context, CtrlAction action) {
+    public boolean processShortcutAction(SKKEngine context, ShortcutAction action) {
         switch (action) {
             case TOGGLE_KANA:
                 context.toggleKana();
@@ -115,6 +115,10 @@ public enum SKKStateHeadword implements SKKState {
                 return true;
             case OPEN_EMOJI:
                 context.openEmojiPicker();
+                return true;
+            case INSERT_NEWLINE:
+                context.handleEnter();
+                context.sendShiftEnter();
                 return true;
 
             // カーソル移動・編集の処理: 見出し語（▽）内でのカーソル移動と編集を行う

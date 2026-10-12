@@ -1,8 +1,10 @@
 package io.github.kachaya.skk;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.provider.Settings;
 import android.os.Bundle;
 import android.text.Html;
 import android.text.Spanned;
@@ -21,7 +23,6 @@ import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.fragment.app.Fragment;
-import androidx.preference.ListPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceFragmentCompat;
@@ -54,11 +55,13 @@ import io.github.kachaya.skk.keyboard.PhysicalKeyBinding;
 public class SettingsActivity extends AppCompatActivity implements
         PreferenceFragmentCompat.OnPreferenceStartFragmentCallback {
 
+    /** バックアップ設定を JSON ファイルとして出力するための ActivityResultLauncher。 */
     private final ActivityResultLauncher<String> mBackupLauncher = registerForActivityResult(
             new ActivityResultContracts.CreateDocument("application/json"),
             this::backupSettings
     );
 
+    /** JSON ファイルから設定を復元するための ActivityResultLauncher。 */
     private final ActivityResultLauncher<String[]> mRestoreLauncher = registerForActivityResult(
             new ActivityResultContracts.OpenDocument(),
             this::restoreSettings
@@ -98,6 +101,12 @@ public class SettingsActivity extends AppCompatActivity implements
         });
     }
 
+    /**
+     * ナビゲーションバーの戻るボタン（アップナビゲーション）が押された際の処理です。
+     * バックスタックにフラグメントが存在する場合は前の画面に戻り、なければアクティビティを終了します。
+     *
+     * @return 遷移を消費した場合は true
+     */
     @Override
     public boolean onSupportNavigateUp() {
         if (getSupportFragmentManager().popBackStackImmediate()) {
@@ -107,6 +116,14 @@ public class SettingsActivity extends AppCompatActivity implements
         return true;
     }
 
+    /**
+     * プレファレンス画面でネストされたサブフラグメントへの遷移が要求された際に呼び出されます。
+     * 指定された {@link PreferenceFragmentCompat} をインスタンス化し、バックスタックに追加して画面を切り替えます。
+     *
+     * @param caller 呼び出し元の PreferenceFragmentCompat
+     * @param pref 選択された Preference
+     * @return 画面遷移を正常に処理した場合は true
+     */
     @Override
     public boolean onPreferenceStartFragment(@NonNull PreferenceFragmentCompat caller, @NonNull Preference pref) {
         final Bundle args = pref.getExtras();
@@ -131,6 +148,10 @@ public class SettingsActivity extends AppCompatActivity implements
 
     /**
      * ルート設定画面のフラグメントクラスです。
+     * <p>
+     * 法的情報ダイアログの表示、アプリバージョンの動的反映、設定のバックアップ・復元、
+     * および全設定の初期化処理のイベントハンドラを登録します。
+     * </p>
      */
     public static class SettingsFragment extends PreferenceFragmentCompat {
 
@@ -201,6 +222,10 @@ public class SettingsActivity extends AppCompatActivity implements
 
     /**
      * 入力・変換設定サブ画面のフラグメントクラスです。
+     * <p>
+     * 起動時の入力モード、句読点表記（「。」/「．」、「、」/「，」）、半角カタカナ使用の有無、
+     * SandS (Space and Shift) 設定などを管理します。
+     * </p>
      */
     public static class InputSettingsFragment extends PreferenceFragmentCompat {
         @Override
@@ -211,6 +236,9 @@ public class SettingsActivity extends AppCompatActivity implements
 
     /**
      * 物理キーボード設定サブ画面のフラグメントクラスです。
+     * <p>
+     * 日英切替キーやモード変更キーのキャプチャ・カスタマイズ、および OS の物理キーボード設定画面の呼び出しを担当します。
+     * </p>
      */
     public static class PhysicalKeyboardSettingsFragment extends PreferenceFragmentCompat {
 
@@ -218,52 +246,108 @@ public class SettingsActivity extends AppCompatActivity implements
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
             setPreferencesFromResource(R.xml.preferences_physical_keyboard, rootKey);
 
-            setupKeyPref("physical_key_toggle_en_jp", "use_zenkaku_key", "211", "日英切り替えキー");
-            setupKeyPref("physical_key_japanese_mode", "use_kana_key", "214", "日本語モード変更キー");
-            setupKeyPref("physical_key_english_mode", "use_eisu_key", "213", "英語モード変更キー");
+            setupKeyPref(PhysicalKeyBinding.KEY_TOGGLE_EN_JP, "日英切り替えキー");
+            setupKeyPref(PhysicalKeyBinding.KEY_JAPANESE_MODE, "日本語モード変更キー");
+            setupKeyPref(PhysicalKeyBinding.KEY_ENGLISH_MODE, "英語モード変更キー");
 
-            ListPreference layoutPref = findPreference("physical_keyboard_layout");
-            if (layoutPref != null) {
-                updateKeyPrefEnabledState(layoutPref.getValue());
-                layoutPref.setOnPreferenceChangeListener((preference, newValue) -> {
-                    updateKeyPrefEnabledState((String) newValue);
+            Preference openSystemKeyboardPref = findPreference("open_system_hard_keyboard_settings");
+            if (openSystemKeyboardPref != null) {
+                openSystemKeyboardPref.setOnPreferenceClickListener(preference -> {
+                    openSystemPhysicalKeyboardSettings();
                     return true;
                 });
             }
+
+            updateKeyPrefEnabledState();
         }
 
-        private void updateKeyPrefEnabledState(String layoutValue) {
-            boolean isJis = "jis".equals(layoutValue);
-            PreferenceCategory category = findPreference("category_mode_keys");
-            if (category != null) {
-                category.setEnabled(isJis);
-                if (isJis) {
-                    category.setSummary(null);
-                } else {
-                    category.setSummary("※ JISキーボード配列選択時のみ利用できます");
+        /**
+         * OSの物理キーボード / キーボード設定画面を開きます。
+         * Android 14/15 などの新しい Android OS バージョンや、メーカー独自の端末設定の変更に対応するため、
+         * 複数のインテントアクションを優先順にフォールバックしながら試行します。
+         */
+        private void openSystemPhysicalKeyboardSettings() {
+            Context context = requireContext();
+            Intent[] candidateIntents = new Intent[] {
+                    new Intent(Settings.ACTION_HARD_KEYBOARD_SETTINGS),
+                    new Intent("android.settings.KEYBOARD_SETTINGS"), // Android 14+ (API 34+)
+                    new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS),
+                    new Intent("android.settings.INPUT_METHOD_AND_LANGUAGE_SETTINGS"),
+                    new Intent(Settings.ACTION_SETTINGS)
+            };
+
+            boolean launched = false;
+            for (Intent intent : candidateIntents) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    startActivity(intent);
+                    launched = true;
+                    break;
+                } catch (Exception e) {
+                    // 次のインテントを試行
                 }
+            }
+
+            if (!launched) {
+                Toast.makeText(context, "システム設定画面を開けませんでした", Toast.LENGTH_SHORT).show();
             }
         }
 
-        private void setupKeyPref(String prefKey, String legacySwitchKey, String defaultSerialized, String title) {
+        /**
+         * モード切替キー設定カテゴリーの有効状態とサマリーを更新します。
+         */
+        private void updateKeyPrefEnabledState() {
+            PreferenceCategory category = findPreference("category_mode_keys");
+            if (category != null) {
+                category.setEnabled(true);
+                category.setSummary(null);
+            }
+        }
+
+        /**
+         * 指定されたキー設定プレファレンスのサマリーを更新し、クリック時のキーキャプチャダイアログを表示するイベントを設定します。
+         *
+         * @param prefKey 設定キー文字列
+         * @param title ダイアログタイトル
+         */
+        private void setupKeyPref(String prefKey, String title) {
+            setupKeyPref(prefKey, PhysicalKeyBinding.getDefaultSerialized(prefKey), title);
+        }
+
+        /**
+         * デフォルト値を指定して、キー設定プレファレンスのサマリー更新およびクリックイベントを設定します。
+         *
+         * @param prefKey 設定キー文字列
+         * @param defaultSerialized デフォルトキーバインドのシリアライズ文字列
+         * @param title ダイアログタイトル
+         */
+        private void setupKeyPref(String prefKey, String defaultSerialized, String title) {
             Preference pref = findPreference(prefKey);
             if (pref == null) {
                 return;
             }
 
             Context context = requireContext();
-            PhysicalKeyBinding binding = PhysicalKeyBinding.load(context, prefKey, legacySwitchKey, defaultSerialized);
+            PhysicalKeyBinding binding = PhysicalKeyBinding.load(context, prefKey);
             pref.setSummary(binding.getDisplayLabel());
 
             pref.setOnPreferenceClickListener(p -> {
-                showKeyCaptureDialog(pref, prefKey, legacySwitchKey, defaultSerialized, title);
+                showKeyCaptureDialog(pref, prefKey, defaultSerialized, title);
                 return true;
             });
         }
 
-        private void showKeyCaptureDialog(Preference pref, String prefKey, String legacySwitchKey, String defaultSerialized, String title) {
+        /**
+         * 物理キーボードのキー入力を検知して新しいキーバインドを設定するためのキャプチャダイアログを表示します。
+         *
+         * @param pref 対象の Preference
+         * @param prefKey 設定キー文字列
+         * @param defaultSerialized デフォルト値のシリアライズ文字列
+         * @param title ダイアログタイトル
+         */
+        private void showKeyCaptureDialog(Preference pref, String prefKey, String defaultSerialized, String title) {
             Context context = requireContext();
-            PhysicalKeyBinding currentBinding = PhysicalKeyBinding.load(context, prefKey, legacySwitchKey, defaultSerialized);
+            PhysicalKeyBinding currentBinding = PhysicalKeyBinding.load(context, prefKey);
             final PhysicalKeyBinding[] capturedBinding = new PhysicalKeyBinding[]{currentBinding};
 
             View dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_key_capture, null);
@@ -302,11 +386,17 @@ public class SettingsActivity extends AppCompatActivity implements
                         return true;
                     }
 
-                    if (!PhysicalKeyBinding.isJapaneseKeyboardKey(keyCode)) {
+                    // 単体の修飾キー（Fnキー, Shift, Ctrl, Alt）押下時は組み合わせキー入力を待つため無視
+                    if (keyCode == KeyEvent.KEYCODE_FUNCTION || keyCode == 119
+                            || keyCode == KeyEvent.KEYCODE_SHIFT_LEFT || keyCode == KeyEvent.KEYCODE_SHIFT_RIGHT
+                            || keyCode == KeyEvent.KEYCODE_CTRL_LEFT || keyCode == KeyEvent.KEYCODE_CTRL_RIGHT
+                            || keyCode == KeyEvent.KEYCODE_ALT_LEFT || keyCode == KeyEvent.KEYCODE_ALT_RIGHT) {
                         return true;
                     }
 
-                    PhysicalKeyBinding binding = new PhysicalKeyBinding(keyCode);
+                    int meta = PhysicalKeyBinding.getNormalizedMetaState(event);
+
+                    PhysicalKeyBinding binding = new PhysicalKeyBinding(keyCode, meta);
                     capturedBinding[0] = binding;
                     keyLabelText.setText(binding.getDisplayLabel());
                     return true;
@@ -320,6 +410,9 @@ public class SettingsActivity extends AppCompatActivity implements
 
     /**
      * 表示設定サブ画面のフラグメントクラスです。
+     * <p>
+     * ▽▼モードインジケータ表示、ツールチップの表示時間および表示位置の設定を管理します。
+     * </p>
      */
     public static class DisplaySettingsFragment extends PreferenceFragmentCompat {
         @Override
@@ -330,6 +423,10 @@ public class SettingsActivity extends AppCompatActivity implements
 
     /**
      * 画面キーボード設定サブ画面のフラグメントクラスです。
+     * <p>
+     * ソフトウェアキーボードの種別（QWERTY、Tablet、ストローク等）、サイズ・寄せ方向、
+     * テーマ、バイブレーション、候補表示形式（フローティング/キーボード内）などを管理します。
+     * </p>
      */
     public static class KeyboardSettingsFragment extends PreferenceFragmentCompat {
         @Override
@@ -340,6 +437,9 @@ public class SettingsActivity extends AppCompatActivity implements
 
     /**
      * 辞書・学習設定サブ画面のフラグメントクラスです。
+     * <p>
+     * 変換学習の有効化、候補末尾での辞書登録の動作、ユーザー学習辞書ツールおよび外部 SKK 辞書ツールの呼び出しを管理します。
+     * </p>
      */
     public static class DictionarySettingsFragment extends PreferenceFragmentCompat {
         @Override

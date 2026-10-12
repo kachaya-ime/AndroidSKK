@@ -94,7 +94,7 @@ public enum SKKStateDirect implements SKKState {
      * @return イベントを消費した場合は true
      */
     @Override
-    public boolean processCtrlKey(SKKEngine context, CtrlAction action) {
+    public boolean processShortcutAction(SKKEngine context, ShortcutAction action) {
         switch (action) {
             case RE_CONVERSION:
                 return context.reConversion();
@@ -138,6 +138,9 @@ public enum SKKStateDirect implements SKKState {
                 return true;
             case OPEN_EMOJI:
                 context.openEmojiPicker();
+                return true;
+            case INSERT_NEWLINE:
+                context.sendShiftEnter();
                 return true;
 
             // カーソル移動のガード

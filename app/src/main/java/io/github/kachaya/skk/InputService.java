@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Matrix;
+import android.graphics.RectF;
 import android.graphics.drawable.ColorDrawable;
 import android.inputmethodservice.InputMethodService;
 import android.os.Build;
@@ -30,10 +31,8 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.preference.PreferenceManager;
 
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import io.github.kachaya.skk.engine.Candidate;
@@ -42,6 +41,7 @@ import io.github.kachaya.skk.engine.SKKEngine;
 import io.github.kachaya.skk.engine.SKKIcon;
 import io.github.kachaya.skk.engine.SKKModeFullHiragana;
 import io.github.kachaya.skk.keyboard.PhysicalKeyBinding;
+import io.github.kachaya.skk.pref.PrefKeys;
 
 /**
  * SKK 入力メソッドのメインサービス実装です。
@@ -69,41 +69,12 @@ public class InputService extends InputMethodService implements SharedPreference
     /** 共有設定の参照。リスナーがガベージコレクションされないよう強参照で保持します。 */
     private SharedPreferences mPrefs;
 
-    static final Map<Integer, Character> JIS_NORMAL_MAP = new HashMap<>();
-    static final Map<Integer, Character> JIS_SHIFTED_MAP = new HashMap<>();
-
-    static {
-        JIS_NORMAL_MAP.put(KeyEvent.KEYCODE_EQUALS, '^');
-        JIS_NORMAL_MAP.put(KeyEvent.KEYCODE_LEFT_BRACKET, '@');
-        JIS_NORMAL_MAP.put(KeyEvent.KEYCODE_RIGHT_BRACKET, '[');
-        JIS_NORMAL_MAP.put(KeyEvent.KEYCODE_APOSTROPHE, ':');
-        JIS_NORMAL_MAP.put(KeyEvent.KEYCODE_BACKSLASH, ']');
-        JIS_NORMAL_MAP.put(KeyEvent.KEYCODE_YEN, '¥');
-        JIS_NORMAL_MAP.put(KeyEvent.KEYCODE_RO, '\\');
-
-        JIS_SHIFTED_MAP.put(KeyEvent.KEYCODE_2, '"');
-        JIS_SHIFTED_MAP.put(KeyEvent.KEYCODE_6, '&');
-        JIS_SHIFTED_MAP.put(KeyEvent.KEYCODE_7, '\'');
-        JIS_SHIFTED_MAP.put(KeyEvent.KEYCODE_8, '(');
-        JIS_SHIFTED_MAP.put(KeyEvent.KEYCODE_9, ')');
-        JIS_SHIFTED_MAP.put(KeyEvent.KEYCODE_MINUS, '=');
-        JIS_SHIFTED_MAP.put(KeyEvent.KEYCODE_EQUALS, '~');
-        JIS_SHIFTED_MAP.put(KeyEvent.KEYCODE_LEFT_BRACKET, '`');
-        JIS_SHIFTED_MAP.put(KeyEvent.KEYCODE_RIGHT_BRACKET, '{');
-        JIS_SHIFTED_MAP.put(KeyEvent.KEYCODE_SEMICOLON, '+');
-        JIS_SHIFTED_MAP.put(KeyEvent.KEYCODE_APOSTROPHE, '*');
-        JIS_SHIFTED_MAP.put(KeyEvent.KEYCODE_BACKSLASH, '}');
-        JIS_SHIFTED_MAP.put(KeyEvent.KEYCODE_YEN, '|');
-        JIS_SHIFTED_MAP.put(KeyEvent.KEYCODE_RO, '_');
-    }
 
     // 設定項目
     /** URI 入力などの特定のフィールドで自動的に英字モードに切り替える設定。 */
     private boolean mAutoAsciiMode = false;
     /** SandS (Space and Shift) 機能を有効にする設定。 */
     private boolean mSandS = false;
-    /** 物理キーボードの配列設定（"us", "jis", "integrated"）。 */
-    private String mPhysicalKeyboardLayout = "jis";
     private PhysicalKeyBinding mKeyToggleEnJp;
     private PhysicalKeyBinding mKeyJapaneseMode;
     private PhysicalKeyBinding mKeyEnglishMode;
@@ -117,7 +88,9 @@ public class InputService extends InputMethodService implements SharedPreference
     /** 現在のエディタが TYPE_NULL（入力を受け付けない）かどうか。 */
     private boolean mIsInputTypeNull = false;
     /** カーソルが画面上で不可視状態かどうか（位置計算に使用）。 */
-    private boolean mIsCursorInvisible = true;
+    private boolean mIsCursorInvisible = false;
+    /** ステータスバーにモードアイコンを表示するかどうか。 */
+    private boolean mShowStatusBarIcon = true;
 
     /**
      * onKeyDown() で Enter キーを消費したかどうかのフラグ。
@@ -220,15 +193,8 @@ public class InputService extends InputMethodService implements SharedPreference
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
 
         // 1. 動的なデフォルト判定（XMLの static な値より先に処理して優先させる）
-        if (!prefs.contains("keyboard_type")) {
-            Configuration config = context.getResources().getConfiguration();
-            boolean hasHardwareKeyboard = (config.keyboard != Configuration.KEYBOARD_NOKEYS &&
-                    config.keyboard != Configuration.KEYBOARD_UNDEFINED &&
-                    config.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES);
-            String defaultType = hasHardwareKeyboard ? "symbols" : "qwerty";
-
-            // apply() を使用してメモリを即時更新し、ディスク書き込みはバックグラウンドで行う
-            prefs.edit().putString("keyboard_type", defaultType).apply();
+        if (!prefs.contains(PrefKeys.KEYBOARD_TYPE)) {
+            prefs.edit().putString(PrefKeys.KEYBOARD_TYPE, PrefKeys.KEYBOARD_TYPE_QWERTY).apply();
         }
 
         // 2. その他の静的なデフォルト値を XML から適用（既存の設定は壊さない）
@@ -501,22 +467,48 @@ public class InputService extends InputMethodService implements SharedPreference
 
         int flags = cursorAnchorInfo.getInsertionMarkerFlags();
         boolean wasInvisible = mIsCursorInvisible;
-        // FLAG_HAS_VISIBLE_REGION を用いてカーソルが実際に表示されているかを判定
-        mIsCursorInvisible = (flags & CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION) == 0;
+        // FLAG_HAS_INVISIBLE_REGION が明示的に設定され、かつ FLAG_HAS_VISIBLE_REGION が設定されていない場合のみ不可視と判定する。
+        // flags == 0 のようにフラグが提供されないアプリ（UpNoteや一部のWebView等）で誤って不可視判定されるのを防止する。
+        if ((flags & CursorAnchorInfo.FLAG_HAS_INVISIBLE_REGION) != 0
+                && (flags & CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION) == 0) {
+            mIsCursorInvisible = true;
+        } else {
+            mIsCursorInvisible = false;
+        }
+
+        float horizontal = cursorAnchorInfo.getInsertionMarkerHorizontal();
+        float top = cursorAnchorInfo.getInsertionMarkerTop();
+        float bottom = cursorAnchorInfo.getInsertionMarkerBottom();
+
+        // InsertionMarker が NaN の場合、CharacterBounds からカーソル座標の取得を試みる
+        if (Float.isNaN(horizontal) || Float.isNaN(top) || Float.isNaN(bottom)) {
+            int selStart = cursorAnchorInfo.getSelectionStart();
+            int compStart = cursorAnchorInfo.getComposingTextStart();
+            int charIndex = compStart >= 0 ? compStart : selStart;
+            if (charIndex >= 0) {
+                RectF bounds = cursorAnchorInfo.getCharacterBounds(charIndex);
+                if (bounds != null) {
+                    horizontal = bounds.left;
+                    top = bounds.top;
+                    bottom = bounds.bottom;
+                }
+            }
+        }
 
         Matrix matrix = cursorAnchorInfo.getMatrix();
-        if (matrix != null) {
+        if (matrix != null && !Float.isNaN(horizontal) && !Float.isNaN(top) && !Float.isNaN(bottom)) {
             float[] points = new float[]{
-                    cursorAnchorInfo.getInsertionMarkerHorizontal(),
-                    cursorAnchorInfo.getInsertionMarkerTop(),
-                    cursorAnchorInfo.getInsertionMarkerHorizontal(),
-                    cursorAnchorInfo.getInsertionMarkerBottom(),
+                    horizontal,
+                    top,
+                    horizontal,
+                    bottom,
             };
             matrix.mapPoints(points);
-            mCursorHorizontal = points[0];
-            mCursorTop = points[1];
-            mCursorBottom = points[3];
-
+            if (!Float.isNaN(points[0]) && !Float.isNaN(points[1]) && !Float.isNaN(points[3])) {
+                mCursorHorizontal = points[0];
+                mCursorTop = points[1];
+                mCursorBottom = points[3];
+            }
         }
 
         // 視認性が変わった場合はアイコンを更新
@@ -542,7 +534,7 @@ public class InputService extends InputMethodService implements SharedPreference
         mCursorHorizontal = 0;
         mCursorTop = 0;
         mCursorBottom = 0;
-        mIsCursorInvisible = true;
+        mIsCursorInvisible = false;
     }
 
     /**
@@ -621,6 +613,13 @@ public class InputService extends InputMethodService implements SharedPreference
             if (loc[1] > 0) {
                 keyboardTop = loc[1];
             }
+        }
+
+        if ((mCursorTop == 0 && mCursorBottom == 0) || Float.isNaN(mCursorTop) || Float.isNaN(mCursorBottom)) {
+            int statusBarHeight = getStatusBarHeight();
+            int targetX = Math.max(0, (screenWidth - popupWidth) / 2);
+            int targetY = Math.max(statusBarHeight, keyboardTop - popupHeight - margin);
+            return new int[]{targetX, targetY};
         }
 
         int targetX = (int) mCursorHorizontal - (popupWidth / 2);
@@ -718,7 +717,7 @@ public class InputService extends InputMethodService implements SharedPreference
             mInputView = null;
             setInputView(onCreateInputView());
         }
-        if ("keyboard_type".equals(key)) {
+        if ("keyboard_type".equals(key) || "physical_keyboard_show_symbol_bar".equals(key)) {
             updateInputViewShown();
         }
         readPrefs();
@@ -733,7 +732,7 @@ public class InputService extends InputMethodService implements SharedPreference
      */
     public static Context getThemedContext(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
-        String themeMode = prefs.getString("keyboard_theme", "auto");
+        String themeMode = prefs.getString(PrefKeys.KEYBOARD_THEME, "auto");
 
         if ("auto".equals(themeMode)) {
             return context;
@@ -765,16 +764,18 @@ public class InputService extends InputMethodService implements SharedPreference
      */
     private void readPrefs() {
         SharedPreferences prefs = (mPrefs != null) ? mPrefs : PreferenceManager.getDefaultSharedPreferences(this);
-        mSandS = prefs.getBoolean("s_and_s", false);
-        mPhysicalKeyboardLayout = prefs.getString("physical_keyboard_layout", "jis");
-        mKeyToggleEnJp = PhysicalKeyBinding.load(prefs, "physical_key_toggle_en_jp", "use_zenkaku_key", "211");
-        mKeyJapaneseMode = PhysicalKeyBinding.load(prefs, "physical_key_japanese_mode", "use_kana_key", "214");
-        mKeyEnglishMode = PhysicalKeyBinding.load(prefs, "physical_key_english_mode", "use_eisu_key", "213");
+        mSandS = prefs.getBoolean(PrefKeys.S_AND_S, false);
+        mKeyToggleEnJp = PhysicalKeyBinding.load(prefs, PhysicalKeyBinding.KEY_TOGGLE_EN_JP);
+        mKeyJapaneseMode = PhysicalKeyBinding.load(prefs, PhysicalKeyBinding.KEY_JAPANESE_MODE);
+        mKeyEnglishMode = PhysicalKeyBinding.load(prefs, PhysicalKeyBinding.KEY_ENGLISH_MODE);
         // 設定画面（秒）の値を内部用のミリ秒に変換
-        mTooltipDuration = prefs.getInt("tooltip_duration_sec", 1) * 1000;
-        mTooltipPosition = prefs.getString("tooltip_position", "top");
-        mAutoAsciiMode = prefs.getBoolean("auto_ascii_mode", false);
-        mStartupMode = prefs.getString("startup_mode", "japanese");
+        mTooltipDuration = prefs.getInt(PrefKeys.TOOLTIP_DURATION_SEC, 1) * 1000;
+        mTooltipPosition = prefs.getString(PrefKeys.TOOLTIP_POSITION, "top");
+        mAutoAsciiMode = prefs.getBoolean(PrefKeys.AUTO_ASCII_MODE, false);
+        mStartupMode = prefs.getString(PrefKeys.STARTUP_MODE, "japanese");
+        mShowStatusBarIcon = prefs.getBoolean(PrefKeys.SHOW_STATUS_BAR_ICON, true);
+
+        updateStatusIcon();
 
         // 辞書データベースの再読み込み（設定画面や辞書ツールでの変更を反映）
         if (mDictionary != null) {
@@ -801,6 +802,23 @@ public class InputService extends InputMethodService implements SharedPreference
     @Override
     @SuppressLint("MissingSuperCall")
     public boolean onEvaluateInputViewShown() {
+        if (mIsInputTypeNull) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * システムからの入力ビュー表示リクエストに応答します。
+     * 物理キーボード接続時でも IME にキーイベントがディスパッチされるよう常に true を返します。
+     *
+     * @param flags        表示リクエストのフラグ
+     * @param configChange 構成変更によるものかどうか
+     * @return 入力不可フィールドでなければ true
+     */
+    @Override
+    public boolean onShowInputRequested(int flags, boolean configChange) {
+        logI("onShowInputRequested: flags=" + flags + ", configChange=" + configChange);
         if (mIsInputTypeNull) {
             return false;
         }
@@ -838,7 +856,7 @@ public class InputService extends InputMethodService implements SharedPreference
         switch (keyCode) {
             case KeyEvent.KEYCODE_SPACE:
                 if (event.isCtrlPressed() || (event.getMetaState() & KeyEvent.META_CTRL_ON) != 0) {
-                    return true;
+                    return super.onKeyUp(keyCode, event);
                 }
                 if (mSandS) {
                     mSpacePressed = false;
@@ -872,6 +890,20 @@ public class InputService extends InputMethodService implements SharedPreference
     }
 
     /**
+     * 複数のキーイベントが連続して発生した際の処理です。
+     *
+     * @param keyCode キーコード
+     * @param count   カウント
+     * @param event   キーイベント
+     * @return イベントを消費した場合は true
+     */
+    @Override
+    public boolean onKeyMultiple(int keyCode, int count, KeyEvent event) {
+        logI("onKeyMultiple: keyCode=" + keyCode + " (" + PhysicalKeyBinding.getSingleKeyLabel(keyCode) + "), count=" + count);
+        return super.onKeyMultiple(keyCode, count, event);
+    }
+
+    /**
      * キーが押された際のイベント処理です。
      * Ctrl 組合せ文字、SandS、および SKK エンジンの各状態に応じた処理の振り分けを行います。
      *
@@ -881,56 +913,49 @@ public class InputService extends InputMethodService implements SharedPreference
      */
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        logI("onKeyDown: keyCode=" + keyCode + " (" + PhysicalKeyBinding.getSingleKeyLabel(keyCode) + "), event=" + event);
         if (isInputDisabled()) {
             // カーソル不可視等の場合は、物理キー操作をそのままシステムに渡す
             return super.onKeyDown(keyCode, event);
         }
-        logI("onKeyDown keyCode=" + keyCode + " (" + PhysicalKeyBinding.getSingleKeyLabel(keyCode) + ")");
 
-        // Ctrl または Alt との同時押しは無視して、キー単体の場合かつ JIS キーボード選択時のみ判定
-        boolean hasCtrlOrAlt = event.isCtrlPressed() || event.isAltPressed()
-                || (event.getMetaState() & (KeyEvent.META_CTRL_ON | KeyEvent.META_ALT_ON)) != 0;
+        // 絵文字ピッカー呼び出し判定 (PROG_RED キー)
+        if (keyCode == KeyEvent.KEYCODE_PROG_RED) {
+            logI("Emoji key matched: keyCode=" + keyCode + " (" + PhysicalKeyBinding.getSingleKeyLabel(keyCode) + ")");
+            toggleEmojiPicker();
+            return true;
+        }
 
-        if ("jis".equals(mPhysicalKeyboardLayout) && !hasCtrlOrAlt) {
-            if (mKeyToggleEnJp != null && mKeyToggleEnJp.matches(event)) {
-                logI("mKeyToggleEnJp matched: keyCode=" + keyCode);
-                if (mEngine != null) {
-                    mEngine.toggleEnglishJapanese();
-                    if (mSandS) {
-                        mSandSUsed = true;
-                    }
-                    return true;
+        // 物理キーボードによる日英・モード切替判定（KEY_LANGUAGE_SWITCH, Zenkaku/Hankaku, Fn + Q 等）
+        if (keyCode == KeyEvent.KEYCODE_LANGUAGE_SWITCH || (mKeyToggleEnJp != null && mKeyToggleEnJp.matches(event))) {
+            logI("Toggle En/Jp key matched: keyCode=" + keyCode);
+            if (mEngine != null) {
+                mEngine.toggleEnglishJapanese();
+                if (mSandS) {
+                    mSandSUsed = true;
                 }
+                return true;
             }
+        }
 
-            if (mKeyEnglishMode != null && mKeyEnglishMode.matches(event)) {
-                logI("mKeyEnglishMode matched: keyCode=" + keyCode);
-                if (mEngine != null) {
-                    mEngine.toASCIIMode();
-                    return true;
-                }
+        if (mKeyEnglishMode != null && mKeyEnglishMode.matches(event)) {
+            logI("mKeyEnglishMode matched: keyCode=" + keyCode);
+            if (mEngine != null) {
+                mEngine.toASCIIMode();
+                return true;
             }
+        }
 
-            if (mKeyJapaneseMode != null && mKeyJapaneseMode.matches(event)) {
-                logI("mKeyJapaneseMode matched: keyCode=" + keyCode);
-                if (mEngine != null) {
-                    mEngine.handleKanaKey();
-                    return true;
-                }
+        if (mKeyJapaneseMode != null && mKeyJapaneseMode.matches(event)) {
+            logI("mKeyJapaneseMode matched: keyCode=" + keyCode);
+            if (mEngine != null) {
+                mEngine.handleKanaKey();
+                return true;
             }
         }
 
         if (event.isCtrlPressed() || (event.getMetaState() & KeyEvent.META_CTRL_ON) != 0) {
-            if (keyCode == KeyEvent.KEYCODE_SPACE) {
-                if (mEngine != null) {
-                    mEngine.toggleEnglishJapanese();
-                    if (mSandS) {
-                        mSandSUsed = true;
-                    }
-                    return true;
-                }
-            }
-            if (mEngine != null && mEngine.processCtrlKey(keyCode)) {
+            if (mEngine != null && mEngine.processShortcutKey(keyCode)) {
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_DEL) {
@@ -939,11 +964,22 @@ public class InputService extends InputMethodService implements SharedPreference
                 }
                 return true;
             }
+            if (keyCode == KeyEvent.KEYCODE_SPACE) {
+                return super.onKeyDown(keyCode, event);
+            }
             InputConnection ic = getCurrentInputConnection();
             if (ic != null) {
                 mForwardedCtrlKeys.add(keyCode);
                 ic.sendKeyEvent(event);
                 return true;
+            }
+        }
+
+        if (!event.isCtrlPressed() && ((event.getMetaState() & KeyEvent.META_SHIFT_ON) != 0 || event.isShiftPressed())) {
+            if (keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_DEL) {
+                if (mEngine != null && mEngine.processShortcutKey(keyCode, true)) {
+                    return true;
+                }
             }
         }
 
@@ -1005,9 +1041,6 @@ public class InputService extends InputMethodService implements SharedPreference
                     return true;
                 }
                 break;
-            case KeyEvent.KEYCODE_SYM:
-                toggleEmojiPicker();
-                return true;
             default:
                 if (translateKeyDown(event)) {
                     return true;
@@ -1025,32 +1058,12 @@ public class InputService extends InputMethodService implements SharedPreference
      * @return 文字として処理された場合は true
      */
     private boolean translateKeyDown(KeyEvent event) {
-        int c;
-        boolean isShifted = false;
+        int meta = event.getMetaState();
         if (mSandS && mSpacePressed) {
-            isShifted = true;
+            meta |= KeyEvent.META_SHIFT_ON;
             mSandSUsed = true;
-        } else if ((event.getMetaState() & KeyEvent.META_SHIFT_ON) != 0) {
-            isShifted = true;
         }
-
-        if ("jis".equals(mPhysicalKeyboardLayout)) {
-            int keyCode = event.getKeyCode();
-            Map<Integer, Character> map = isShifted ? JIS_SHIFTED_MAP : JIS_NORMAL_MAP;
-            Character mapped = map.get(keyCode);
-            if (mapped != null) {
-                c = mapped;
-            } else {
-                c = event.getUnicodeChar(isShifted ? KeyEvent.META_SHIFT_ON : 0);
-            }
-        } else {
-            if (mSandS && mSpacePressed) {
-                c = event.getUnicodeChar(KeyEvent.META_SHIFT_ON);
-                mSandSUsed = true;
-            } else {
-                c = event.getUnicodeChar();
-            }
-        }
+        int c = event.getUnicodeChar(meta);
 
         InputConnection ic = getCurrentInputConnection();
         if (c == 0 || ic == null) {
@@ -1121,7 +1134,7 @@ public class InputService extends InputMethodService implements SharedPreference
                 return;
             }
         }
-        if (mEngine != null && !mEngine.processCtrlKey(keyCode)) {
+        if (mEngine != null && !mEngine.processShortcutKey(keyCode)) {
             // エンジンで消費されなかった場合は、Ctrl キーとの組み合わせとしてシステムに送信
             InputConnection ic = getCurrentInputConnection();
             if (ic != null) {
@@ -1145,6 +1158,18 @@ public class InputService extends InputMethodService implements SharedPreference
         }
         if (!mEngine.processTab(isShifted)) {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_TAB);
+        }
+    }
+
+    /**
+     * Escape キー入力を処理します。
+     */
+    void handleEscape() {
+        if (isInputDisabled()) {
+            return;
+        }
+        if (!mEngine.handleCancel()) {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_ESCAPE);
         }
     }
 
@@ -1182,38 +1207,14 @@ public class InputService extends InputMethodService implements SharedPreference
     public boolean isFloatingCandidateEnabled() {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
         boolean isPhysical = hasHardwareKeyboardConnected();
-        String type = prefs.getString("keyboard_type", "qwerty");
-        if (isPhysical) {
-            switch (type) {
-                case "stroke":
-                    return prefs.getBoolean("floating_candidate_physical_stroke", true);
-                case "symbols":
-                    return prefs.getBoolean("floating_candidate_physical_symbols", true);
-                case "tablet":
-                    return prefs.getBoolean("floating_candidate_physical_tablet", true);
-                case "qwerty":
-                    return prefs.getBoolean("floating_candidate_physical_qwerty", true);
-                case "none":
-                    return prefs.getBoolean("floating_candidate_physical_none", true);
-                default:
-                    return true;
-            }
-        } else {
-            switch (type) {
-                case "stroke":
-                    return prefs.getBoolean("floating_candidate_stroke", true);
-                case "symbols":
-                    return prefs.getBoolean("floating_candidate_symbols", true);
-                case "tablet":
-                    return prefs.getBoolean("floating_candidate_tablet", false);
-                case "qwerty":
-                    return prefs.getBoolean("floating_candidate_qwerty", false);
-                case "none":
-                    return prefs.getBoolean("floating_candidate_none", true);
-                default:
-                    return false;
-            }
-        }
+        String type = prefs.getString(PrefKeys.KEYBOARD_TYPE, PrefKeys.KEYBOARD_TYPE_QWERTY);
+        String key = "floating_candidate_" + (isPhysical ? "physical_" : "") + type;
+
+        boolean defaultVal = isPhysical || PrefKeys.KEYBOARD_TYPE_STROKE.equals(type)
+                || PrefKeys.KEYBOARD_TYPE_SYMBOLS.equals(type)
+                || PrefKeys.KEYBOARD_TYPE_NONE.equals(type);
+
+        return prefs.getBoolean(key, defaultVal);
     }
 
     /**
@@ -1236,6 +1237,8 @@ public class InputService extends InputMethodService implements SharedPreference
      * 絵文字ピッカーを開きます。
      */
     public void openEmojiPicker() {
+        logI("openEmojiPicker called");
+        setCandidatesViewShown(true);
         if (mInputView != null) {
             mInputView.showEmojiPicker();
         }
@@ -1245,6 +1248,8 @@ public class InputService extends InputMethodService implements SharedPreference
      * 絵文字ピッカーの表示・非表示を切り替えます。
      */
     public void toggleEmojiPicker() {
+        logI("toggleEmojiPicker called");
+        setCandidatesViewShown(true);
         if (mInputView != null) {
             if (mInputView.isEmojiPickerShowing()) {
                 mInputView.hideEmojiPicker();
@@ -1384,8 +1389,8 @@ public class InputService extends InputMethodService implements SharedPreference
      * ステータスアイコンを最新の状態に更新します。
      */
     private void updateStatusIcon() {
-        if (isInputDisabled()) {
-            // 入力不可または接続がない場合はアイコンを表示しない
+        if (isInputDisabled() || !mShowStatusBarIcon) {
+            // 入力不可、接続がない、または設定で非表示の場合はアイコンを表示しない
             hideStatusIcon();
             return;
         }
@@ -1450,8 +1455,8 @@ public class InputService extends InputMethodService implements SharedPreference
         if (!mNeedsTooltipUpdate || isInputDisabled()) {
             return;
         }
-        // カーソル座標が未確定（0,0）またはカーソルが不可視の場合は保留
-        if ((mCursorHorizontal == 0 && mCursorTop == 0) || mIsCursorInvisible) {
+        // カーソルが不可視の場合は表示を保留
+        if (mIsCursorInvisible) {
             return;
         }
 

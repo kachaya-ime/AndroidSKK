@@ -149,6 +149,18 @@ public class EmojiKeyboardView extends KeyboardView {
         }
     }
 
+    private int mRowHeight = 0;
+
+    @Override
+    public void setRowHeight(int height) {
+        if (mRowHeight != height) {
+            mRowHeight = height;
+            if (mPagerAdapter != null) {
+                mPagerAdapter.setRowHeight(height);
+            }
+        }
+    }
+
     @Override
     public void updateState(KeyboardState state) {
         // 絵文字キーボードは修飾キーの状態に依存しません
@@ -210,6 +222,16 @@ public class EmojiKeyboardView extends KeyboardView {
 
     private class EmojiPagerAdapter extends RecyclerView.Adapter<PageViewHolder> {
 
+        private int mRowHeight = 0;
+
+        @SuppressLint("NotifyDataSetChanged")
+        public void setRowHeight(int height) {
+            if (this.mRowHeight != height) {
+                this.mRowHeight = height;
+                notifyDataSetChanged();
+            }
+        }
+
         @NonNull
         @Override
         public PageViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -222,8 +244,15 @@ public class EmojiKeyboardView extends KeyboardView {
             rv.setItemAnimator(null);
             rv.setItemViewCacheSize(100);
             rv.setHasFixedSize(true);
+            rv.setClipToPadding(false);
+
+            int padBottom = (int) TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_DIP, 24, parent.getContext().getResources().getDisplayMetrics()
+            );
+            rv.setPadding(0, 0, 0, padBottom);
 
             EmojiRecyclerViewAdapter adapter = new EmojiRecyclerViewAdapter(parent.getContext());
+            adapter.setRowHeight(mRowHeight);
             adapter.setOnEmojiClickListener(item -> {
                 if (mListener != null) {
                     mListener.onKey(new KeyConfig(item.emoji));
@@ -239,6 +268,7 @@ public class EmojiKeyboardView extends KeyboardView {
             if (mGroupKeys != null && position >= 0 && position < mGroupKeys.size()) {
                 String group = mGroupKeys.get(position);
                 List<EmojiParser.EmojiItem> items = mEmojiGroups != null ? mEmojiGroups.get(group) : null;
+                holder.adapter.setRowHeight(mRowHeight);
                 holder.adapter.setItems(items);
             }
         }

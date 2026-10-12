@@ -17,13 +17,13 @@ public interface SKKMode {
     void processKey(SKKEngine context, int code);
 
     /**
-     * Ctrl キーと同時押しのキー入力を、現在のモードに従って処理します。
+     * ショートカットキーアクション（CtrlやShift等）を、現在のモードに従って処理します。
      *
      * @param context SKK エンジンのコンテキスト
-     * @param action  割り当てられている CtrlAction
+     * @param action  割り当てられている ShortcutAction
      * @return イベントを消費した場合は true
      */
-    boolean processCtrlKey(SKKEngine context, CtrlAction action);
+    boolean processShortcutAction(SKKEngine context, ShortcutAction action);
 
     /**
      * 与えられたテキストを、現在のモードの性質に合わせて最終変換（半角化、全角化等）します。

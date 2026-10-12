@@ -103,7 +103,7 @@ public enum SKKStateAbbrev implements SKKState {
      * @return イベントを消費した場合は true
      */
     @Override
-    public boolean processCtrlKey(SKKEngine context, CtrlAction action) {
+    public boolean processShortcutAction(SKKEngine context, ShortcutAction action) {
         switch (action) {
             case KANA_KEY:
                 context.handleKanaKey();
@@ -146,6 +146,10 @@ public enum SKKStateAbbrev implements SKKState {
                 return true;
             case OPEN_EMOJI:
                 context.openEmojiPicker();
+                return true;
+            case INSERT_NEWLINE:
+                context.handleEnter();
+                context.sendShiftEnter();
                 return true;
 
             // カーソル移動・編集のガード: Abbrev 入力中はエディタの移動や削除を抑制する

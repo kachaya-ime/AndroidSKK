@@ -31,7 +31,7 @@ public enum SKKModeFullHiragana implements SKKMode {
      * @return イベントを消費した場合は true
      */
     @Override
-    public boolean processCtrlKey(SKKEngine context, CtrlAction action) {
+    public boolean processShortcutAction(SKKEngine context, ShortcutAction action) {
         // ひらがなモードでも常にカーソル移動を処理する。
         // （バッファがある場合にこれを阻止するかどうかは、State 側の責務とする）
         switch (action) {
@@ -46,6 +46,12 @@ public enum SKKModeFullHiragana implements SKKMode {
                 return true;
             case OPEN_EMOJI:
                 context.openEmojiPicker();
+                return true;
+            case INSERT_NEWLINE:
+                if (context.hasComposing()) {
+                    context.handleEnter();
+                }
+                context.sendShiftEnter();
                 return true;
             case CURSOR_UP:
                 context.sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP);

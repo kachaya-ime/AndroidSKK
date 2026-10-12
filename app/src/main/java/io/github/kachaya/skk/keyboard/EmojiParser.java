@@ -1,6 +1,7 @@
 package io.github.kachaya.skk.keyboard;
 
 import android.content.Context;
+import android.graphics.Paint;
 import android.util.Log;
 
 import java.io.BufferedReader;
@@ -32,6 +33,7 @@ public class EmojiParser {
 
     /**
      * emoji.txt を読み込み、グループごとに分類したマップを返します。
+     * デバイスのフォントが対応していない（描画不能な）絵文字は自動的にフィルタリングします。
      *
      * @param context コンテキスト
      * @return グループ名をキーとする EmojiItem リストのマップ
@@ -43,6 +45,8 @@ public class EmojiParser {
         if (text == null) {
             return getFallbackEmojis();
         }
+
+        Paint paint = new Paint();
 
         try (BufferedReader reader = new BufferedReader(new StringReader(text))) {
             String currentGroup = "Smileys & Emotion";
@@ -61,11 +65,17 @@ public class EmojiParser {
                     currentItems = new ArrayList<>();
                     groupMap.put(currentGroup, currentItems);
                 }
-                currentItems.add(new EmojiItem(line, "", currentGroup));
+                // デバイスのフォントで描画可能な絵文字のみ追加
+                if (paint.hasGlyph(line)) {
+                    currentItems.add(new EmojiItem(line, "", currentGroup));
+                }
             }
         } catch (Exception e) {
             Log.e(TAG, "Failed to parse emoji.txt", e);
         }
+
+        // 絵文字が1つもない空のグループを除去
+        groupMap.entrySet().removeIf(entry -> entry.getValue() == null || entry.getValue().isEmpty());
 
         if (groupMap.isEmpty()) {
             return getFallbackEmojis();

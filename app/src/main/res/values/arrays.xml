@@ -102,14 +102,4 @@
         <item>32</item>
     </string-array>
 
-    <string-array name="physical_keyboard_layouts">
-        <item>英語配列</item>
-        <item>日本語配列</item>
-        <item>一体型</item>
-    </string-array>
-    <string-array name="physical_keyboard_layout_values">
-        <item>us</item>
-        <item>jis</item>
-        <item>integrated</item>
-    </string-array>
 </resources>

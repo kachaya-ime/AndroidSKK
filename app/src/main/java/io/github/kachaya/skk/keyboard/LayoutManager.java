@@ -44,6 +44,7 @@ public class LayoutManager {
         add(new KeyConfig(KeyConfig.CODE_SYM));
         add(new KeyConfig(KeyConfig.CODE_ABC));
         add(new KeyConfig(KeyConfig.CODE_GAP));
+        add(new KeyConfig(KeyConfig.CODE_ESC));
     }};
 
     /** パレット用：Tablet特殊キー（Symキーを除外） */
@@ -59,6 +60,7 @@ public class LayoutManager {
         add(new KeyConfig(KeyConfig.CODE_DOWN));
         add(new KeyConfig(KeyConfig.CODE_RIGHT));
         add(new KeyConfig(KeyConfig.CODE_GAP));
+        add(new KeyConfig(KeyConfig.CODE_ESC));
     }};
 
     /** パレット用：英数字 */
@@ -75,14 +77,16 @@ public class LayoutManager {
         for (char c : symbols.toCharArray()) {
             add(new KeyConfig(String.valueOf(c)));
         }
+        add(new KeyConfig(KeyConfig.CODE_ESC));
     }};
 
-    /** パレット用：記号バー専用（物理キーボードにない記号を補完するための最小限の ASCII セット） */
+    /** パレット用：記号バー専用（物理キーボードにない記号やESCを補完するための最小限の ASCII セット） */
     public static final List<KeyConfig> PALETTE_SYMBOL_BAR_KEYS = new ArrayList<>() {{
         String basic = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~¥";
         for (char c : basic.toCharArray()) {
             add(new KeyConfig(String.valueOf(c)));
         }
+        add(new KeyConfig(KeyConfig.CODE_ESC));
     }};
 
     /**

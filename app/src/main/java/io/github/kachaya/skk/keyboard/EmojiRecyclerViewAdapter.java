@@ -30,9 +30,18 @@ public class EmojiRecyclerViewAdapter extends RecyclerView.Adapter<EmojiRecycler
     private final Context mContext;
     private List<EmojiParser.EmojiItem> mItems = new ArrayList<>();
     private OnEmojiClickListener mListener;
+    private int mRowHeight = 0;
 
     public EmojiRecyclerViewAdapter(Context context) {
         mContext = context;
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    public void setRowHeight(int height) {
+        if (mRowHeight != height) {
+            mRowHeight = height;
+            notifyDataSetChanged();
+        }
     }
 
     public void setItems(List<EmojiParser.EmojiItem> items) {
@@ -78,8 +87,10 @@ public class EmojiRecyclerViewAdapter extends RecyclerView.Adapter<EmojiRecycler
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-                int size = getMeasuredWidth();
-                setMeasuredDimension(size, size);
+                int width = getMeasuredWidth();
+                int targetHeight = mRowHeight > 0 ? mRowHeight : (int) mContext.getResources().getDimension(R.dimen.candidate_height);
+                int height = Math.min(width, targetHeight);
+                setMeasuredDimension(width, height);
             }
         };
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);

@@ -8,10 +8,10 @@ android {
 
     defaultConfig {
         applicationId "io.github.kachaya.skk"
-        minSdk 27
+        minSdk 25
         targetSdk 37
-        versionCode 30100
-        versionName "3.1.0"
+        versionCode 30200
+        versionName "3.2.0"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

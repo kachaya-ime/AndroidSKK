@@ -45,3 +45,5 @@ tasks.register('runEmojiConverter', JavaExec) {
     mainClass = 'io.github.kachaya.skk.EmojiConverter'
     workingDir = rootProject.projectDir
 }
+
+

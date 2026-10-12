@@ -38,6 +38,7 @@ import io.github.kachaya.skk.engine.Candidate;
 import io.github.kachaya.skk.keyboard.DefaultLayouts;
 import io.github.kachaya.skk.keyboard.EmojiKeyboardView;
 import io.github.kachaya.skk.keyboard.KeyConfig;
+import io.github.kachaya.skk.pref.PrefKeys;
 import io.github.kachaya.skk.keyboard.KeyboardState;
 import io.github.kachaya.skk.keyboard.KeyboardView;
 import io.github.kachaya.skk.keyboard.LayoutManager;
@@ -183,7 +184,7 @@ public class InputView extends LinearLayout {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        if ("none".equals(mKeyboardType)) {
+        if (PrefKeys.KEYBOARD_TYPE_NONE.equals(mKeyboardType)) {
             super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(1, MeasureSpec.EXACTLY));
             return;
         }
@@ -194,7 +195,7 @@ public class InputView extends LinearLayout {
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         // ナビゲーションバーのパディング分を考慮して最大高さを計算する
         int expectedKeyboardHeight;
-        if ("stroke".equals(mKeyboardType)) {
+        if (PrefKeys.KEYBOARD_TYPE_STROKE.equals(mKeyboardType)) {
             int baseSize = Math.min(screenWidth, screenHeight);
             expectedKeyboardHeight = (int) (baseSize * mStrokeWidthScale) / 2;
         } else if ("emoji".equals(mKeyboardType)) {
@@ -248,26 +249,28 @@ public class InputView extends LinearLayout {
     public void readPrefs() {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(getContext());
 
-        boolean haptic = prefs.getBoolean("haptic_feedback", true);
-        mShowAnnotation = prefs.getBoolean("show_annotation", true);
-        mKeepCandidateBarVisible = prefs.getBoolean("keep_candidate_bar_visible", false);
+        boolean haptic = prefs.getBoolean(PrefKeys.HAPTIC_FEEDBACK, true);
+        mShowAnnotation = prefs.getBoolean(PrefKeys.SHOW_ANNOTATION, true);
+        mKeepCandidateBarVisible = prefs.getBoolean(PrefKeys.KEEP_CANDIDATE_BAR_VISIBLE, false);
 
-        // 物理キーボードの有無に応じてデフォルト値を決定
         Configuration config = getContext().getResources().getConfiguration();
         boolean hasHardwareKeyboard = (config.keyboard != Configuration.KEYBOARD_NOKEYS &&
                 config.keyboard != Configuration.KEYBOARD_UNDEFINED &&
                 config.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES);
-        String defaultType = hasHardwareKeyboard ? "symbols" : "qwerty";
 
-        String type = prefs.getString("keyboard_type", defaultType);
-        if (mInputService != null ? mInputService.hasHardwareKeyboardConnected() : hasHardwareKeyboard) {
-            type = "none";
+        boolean isPhysical = mInputService != null ? mInputService.hasHardwareKeyboardConnected() : hasHardwareKeyboard;
+        String type;
+        if (isPhysical) {
+            boolean showSymbolBar = prefs.getBoolean(PrefKeys.PHYSICAL_KEYBOARD_SHOW_SYMBOL_BAR, true);
+            type = showSymbolBar ? PrefKeys.KEYBOARD_TYPE_SYMBOLS : PrefKeys.KEYBOARD_TYPE_NONE;
+        } else {
+            type = prefs.getString(PrefKeys.KEYBOARD_TYPE, PrefKeys.KEYBOARD_TYPE_QWERTY);
         }
-        mStrokeAlign = prefs.getString("stroke_align", "right");
-        mTabletAlign = prefs.getString("tablet_align", "right");
+        mStrokeAlign = prefs.getString(PrefKeys.STROKE_ALIGN, "right");
+        mTabletAlign = prefs.getString(PrefKeys.TABLET_ALIGN, "right");
         float strokeWidthScale = 1.0f;
         try {
-            strokeWidthScale = Float.parseFloat(prefs.getString("stroke_width_scale", "1.0"));
+            strokeWidthScale = Float.parseFloat(prefs.getString(PrefKeys.STROKE_WIDTH_SCALE, "1.0"));
         } catch (Exception e) {
             // ignore
         }
@@ -275,7 +278,7 @@ public class InputView extends LinearLayout {
 
         float tabletWidthScale = 1.0f;
         try {
-            tabletWidthScale = Float.parseFloat(prefs.getString("tablet_width_scale", "1.0"));
+            tabletWidthScale = Float.parseFloat(prefs.getString(PrefKeys.TABLET_WIDTH_SCALE, "1.0"));
         } catch (Exception e) {
             // ignore
         }
@@ -286,7 +289,7 @@ public class InputView extends LinearLayout {
             String heightPrefKey = "keyboard_height_scale_" + type;
             String heightVal = prefs.getString(heightPrefKey, null);
             if (heightVal == null) {
-                heightVal = prefs.getString("keyboard_height_scale", "1.0");
+                heightVal = prefs.getString(PrefKeys.KEYBOARD_HEIGHT_SCALE, "1.0");
             }
             heightScale = Float.parseFloat(heightVal);
         } catch (Exception e) {
@@ -294,13 +297,13 @@ public class InputView extends LinearLayout {
         }
         float candidateHeightScale = 1.0f;
         try {
-            candidateHeightScale = Float.parseFloat(prefs.getString("candidate_height_scale", "1.0"));
+            candidateHeightScale = Float.parseFloat(prefs.getString(PrefKeys.CANDIDATE_HEIGHT_SCALE, "1.0"));
         } catch (Exception e) {
             // ignore
         }
         float candidateFontSizeSp = 24.0f;
         try {
-            candidateFontSizeSp = Float.parseFloat(prefs.getString("candidate_font_size", "24"));
+            candidateFontSizeSp = Float.parseFloat(prefs.getString(PrefKeys.CANDIDATE_FONT_SIZE, "24"));
         } catch (Exception e) {
             // ignore
         }
@@ -330,12 +333,14 @@ public class InputView extends LinearLayout {
         int defaultButtonHeight = (int) (getResources().getDimension(R.dimen.button_height) * heightScale);
 
         // レイアウトの行数を取得する（QWERTYは4行とは限らない。ストローク・なしはキーを持たない）
-        if ("stroke".equals(type) || "none".equals(type)) {
+        if (PrefKeys.KEYBOARD_TYPE_STROKE.equals(type) || PrefKeys.KEYBOARD_TYPE_NONE.equals(type)) {
             mRowCount = 0; // キーを持たない
-        } else if ("symbols".equals(type)) {
+        } else if (PrefKeys.KEYBOARD_TYPE_SYMBOLS.equals(type)) {
             mRowCount = 1;
+        } else if ("emoji".equals(type)) {
+            mRowCount = 5;
         } else {
-            String baseKey = "tablet".equals(type) ? "custom_tablet_layout" : "custom_qwerty_layout";
+            String baseKey = PrefKeys.KEYBOARD_TYPE_TABLET.equals(type) ? "custom_tablet_layout" : "custom_qwerty_layout";
             String layoutStr = LayoutManager.loadLayout(getContext(), baseKey + "_normal", DefaultLayouts.get(getContext(), baseKey + "_normal"));
             KeyConfig[][] layout = KeyConfig.layoutFromAnyString(layoutStr);
             mRowCount = Math.max(1, layout.length);
@@ -343,17 +348,17 @@ public class InputView extends LinearLayout {
 
         // ストローク・なしキーボードの場合はキーをタッチするわけではない（キー自体が存在しない）ので、
         // 最小高さの制限を設けない
-        int minButtonHeight = ("stroke".equals(type) || "none".equals(type)) ? 0 : (int) (32 * density);
+        int minButtonHeight = (PrefKeys.KEYBOARD_TYPE_STROKE.equals(type) || PrefKeys.KEYBOARD_TYPE_NONE.equals(type)) ? 0 : (int) (32 * density);
 
         // 各キーボードの行数 + 候補（1行）の計が「使用可能な画面の半分」に収まるように制限
         // ナビゲーションバーのパディング（getPaddingBottom）を差し引いた高さを基準にする
         int availableHeight = Math.max(0, screenHeight - getPaddingBottom());
         int totalRows;
-        if ("stroke".equals(type)) {
+        if (PrefKeys.KEYBOARD_TYPE_STROKE.equals(type)) {
             // ストロークの場合、キーボードの高さは幅に依存するため、
             // ここでは候補ビューのための「標準的な」高さを確保するために 5 行分（4行+候補1行）として計算
             totalRows = 5;
-        } else if ("none".equals(type)) {
+        } else if (PrefKeys.KEYBOARD_TYPE_NONE.equals(type)) {
             totalRows = 1;
         } else {
             totalRows = mRowCount + 1;
@@ -388,7 +393,10 @@ public class InputView extends LinearLayout {
         }
 
         if (mCurrentKeyboardView != null) {
-            mCurrentKeyboardView.setRowHeight(mAdjustedButtonHeight);
+            int rowHeight = (mCurrentKeyboardView instanceof EmojiKeyboardView && mAdjustedCandidateHeight > 0)
+                    ? mAdjustedCandidateHeight
+                    : mAdjustedButtonHeight;
+            mCurrentKeyboardView.setRowHeight(rowHeight);
             mCurrentKeyboardView.readPrefs();
         }
 
@@ -417,7 +425,7 @@ public class InputView extends LinearLayout {
 
         int height = LayoutParams.WRAP_CONTENT;
 
-        if ("none".equals(mKeyboardType)) {
+        if (PrefKeys.KEYBOARD_TYPE_NONE.equals(mKeyboardType)) {
             setBackgroundColor(Color.TRANSPARENT);
             if (mCandidateBarLayout != null) mCandidateBarLayout.setVisibility(GONE);
             if (mCandidateExpandedScroll != null) mCandidateExpandedScroll.setVisibility(GONE);
@@ -429,19 +437,19 @@ public class InputView extends LinearLayout {
             mKeyboardLayout.setVisibility(VISIBLE);
 
             switch (mKeyboardType) {
-                case "tablet":
+                case PrefKeys.KEYBOARD_TYPE_TABLET:
                     TabletKeyboardView tv = new TabletKeyboardView(getContext());
                     tv.setRowHeight(mAdjustedButtonHeight);
                     tv.setOnKeyActionListener(this::onClickKey);
                     mCurrentKeyboardView = tv;
                     break;
-                case "qwerty":
+                case PrefKeys.KEYBOARD_TYPE_QWERTY:
                     QwertyKeyboardView qv = new QwertyKeyboardView(getContext());
                     qv.setRowHeight(mAdjustedButtonHeight);
                     qv.setOnKeyActionListener(this::onClickKey);
                     mCurrentKeyboardView = qv;
                     break;
-                case "stroke":
+                case PrefKeys.KEYBOARD_TYPE_STROKE:
                     StrokeKeyboardView sv = new StrokeKeyboardView(getContext());
                     sv.setOnKeyActionListener(this::onClickKey);
                     sv.setOnHelpListener(mInputService::showStrokeHelp);
@@ -453,6 +461,7 @@ public class InputView extends LinearLayout {
                 case "emoji":
                     EmojiKeyboardView ev = new EmojiKeyboardView(getContext());
                     ev.setOnKeyActionListener(this::onClickKey);
+                    ev.setRowHeight(mAdjustedCandidateHeight > 0 ? mAdjustedCandidateHeight : mAdjustedButtonHeight);
                     mCurrentKeyboardView = ev;
                     height = mAdjustedButtonHeight * 5;
                     break;
@@ -511,6 +520,7 @@ public class InputView extends LinearLayout {
             EmojiKeyboardView ev = new EmojiKeyboardView(getContext());
             ev.setOnKeyActionListener(this::onClickKey);
             ev.setOnCloseListener(this::hideEmojiPicker);
+            ev.setRowHeight(mAdjustedCandidateHeight > 0 ? mAdjustedCandidateHeight : mAdjustedButtonHeight);
             mCurrentKeyboardView = ev;
             int height = mAdjustedButtonHeight * 5;
             LayoutParams lp = new LayoutParams(LayoutParams.MATCH_PARENT, height);
@@ -651,6 +661,10 @@ public class InputView extends LinearLayout {
                     } else {
                         mInputService.handleTab(mIsShifted);
                     }
+                    resetModifiers();
+                    break;
+                case KeyConfig.CODE_ESC:
+                    mInputService.handleEscape();
                     resetModifiers();
                     break;
                 case KeyConfig.CODE_LEFT:
@@ -1109,6 +1123,20 @@ public class InputView extends LinearLayout {
 
         float cursorTop = mInputService != null ? mInputService.getCursorTop() : 0;
         float cursorBottom = mInputService != null ? mInputService.getCursorBottom() : 0;
+
+        // カーソル座標が未取得（0,0 または NaN）の場合のフォールバック処理
+        if ((cursorTop == 0 && cursorBottom == 0) || Float.isNaN(cursorTop) || Float.isNaN(cursorBottom)) {
+            contentView.measure(MeasureSpec.makeMeasureSpec(screenWidth, MeasureSpec.EXACTLY),
+                    MeasureSpec.UNSPECIFIED);
+            int measuredContentHeight = contentView.getMeasuredHeight();
+            int statusBarHeight = getStatusBarHeight();
+            int maxAllowedHeight = Math.max((int) (40 * density), keyboardTop - statusBarHeight - margin);
+            int finalPopupHeight = Math.min(measuredContentHeight, maxAllowedHeight);
+
+            int targetX = 0;
+            int targetY = Math.max(statusBarHeight, keyboardTop - finalPopupHeight - margin);
+            return new int[]{targetX, targetY, finalPopupHeight};
+        }
 
         float caretTop = Math.min(cursorTop, cursorBottom);
         float caretBottom = Math.max(cursorTop, cursorBottom);

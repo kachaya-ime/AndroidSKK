@@ -104,7 +104,7 @@ public enum SKKStateHeadwordConversion implements SKKState {
      * @return イベントを消費した場合は true
      */
     @Override
-    public boolean processCtrlKey(SKKEngine context, CtrlAction action) {
+    public boolean processShortcutAction(SKKEngine context, ShortcutAction action) {
         switch (action) {
             case CURSOR_DOWN:
                 context.chooseCandidate2D(1, 0);
@@ -134,6 +134,10 @@ public enum SKKStateHeadwordConversion implements SKKState {
                 return true;
             case OPEN_EMOJI:
                 context.openEmojiPicker();
+                return true;
+            case INSERT_NEWLINE:
+                context.handleEnter();
+                context.sendShiftEnter();
                 return true;
             case DELETE_CHAR:
                 context.handleBackspace();

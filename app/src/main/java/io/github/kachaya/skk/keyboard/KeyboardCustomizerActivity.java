@@ -69,14 +69,13 @@ public class KeyboardCustomizerActivity extends AppCompatActivity {
     private static final Map<String, String> DEFAULT_LAYOUTS = new HashMap<>();
 
     private void loadDefaultLayouts() {
-        if (DEFAULT_LAYOUTS.isEmpty()) {
-            DEFAULT_LAYOUTS.put("custom_qwerty_layout_normal", DefaultLayouts.get(this, "custom_qwerty_layout_normal"));
-            DEFAULT_LAYOUTS.put("custom_qwerty_layout_shift", DefaultLayouts.get(this, "custom_qwerty_layout_shift"));
-            DEFAULT_LAYOUTS.put("custom_qwerty_layout_symbol", DefaultLayouts.get(this, "custom_qwerty_layout_symbol"));
-            DEFAULT_LAYOUTS.put("custom_tablet_layout_normal", DefaultLayouts.get(this, "custom_tablet_layout_normal"));
-            DEFAULT_LAYOUTS.put("custom_tablet_layout_shift", DefaultLayouts.get(this, "custom_tablet_layout_shift"));
-            DEFAULT_LAYOUTS.put("combined_symbols", DefaultLayouts.get(this, "combined_symbols"));
-        }
+        DEFAULT_LAYOUTS.clear();
+        DEFAULT_LAYOUTS.put("custom_qwerty_layout_normal", DefaultLayouts.get(this, "custom_qwerty_layout_normal"));
+        DEFAULT_LAYOUTS.put("custom_qwerty_layout_shift", DefaultLayouts.get(this, "custom_qwerty_layout_shift"));
+        DEFAULT_LAYOUTS.put("custom_qwerty_layout_symbol", DefaultLayouts.get(this, "custom_qwerty_layout_symbol"));
+        DEFAULT_LAYOUTS.put("custom_tablet_layout_normal", DefaultLayouts.get(this, "custom_tablet_layout_normal"));
+        DEFAULT_LAYOUTS.put("custom_tablet_layout_shift", DefaultLayouts.get(this, "custom_tablet_layout_shift"));
+        DEFAULT_LAYOUTS.put("combined_symbols", DefaultLayouts.get(this, "combined_symbols"));
     }
 
     private LinearLayout mPreviewContainer;
@@ -488,8 +487,8 @@ public class KeyboardCustomizerActivity extends AppCompatActivity {
         row.setOrientation(LinearLayout.HORIZONTAL);
 
         Spinner spinner = new Spinner(this);
-        String[] funcLabels = {"(文字入力)", "Shift", "Enter", "Backspace", "Space", "@!?", "Ctrl", "Tab", "左移動", "右移動", "上移動", "下移動", "abc"};
-        int[] funcCodes = {KeyConfig.CODE_NONE, KeyConfig.CODE_SHIFT, KeyConfig.CODE_ENTER, KeyConfig.CODE_BACKSPACE, KeyConfig.CODE_SPACE, KeyConfig.CODE_SYM, KeyConfig.CODE_CTRL, KeyConfig.CODE_TAB, KeyConfig.CODE_LEFT, KeyConfig.CODE_RIGHT, KeyConfig.CODE_UP, KeyConfig.CODE_DOWN, KeyConfig.CODE_ABC};
+        String[] funcLabels = {"(文字入力)", "Shift", "Enter", "Backspace", "Space", "@!?", "Ctrl", "Tab", "Esc", "左移動", "右移動", "上移動", "下移動", "abc"};
+        int[] funcCodes = {KeyConfig.CODE_NONE, KeyConfig.CODE_SHIFT, KeyConfig.CODE_ENTER, KeyConfig.CODE_BACKSPACE, KeyConfig.CODE_SPACE, KeyConfig.CODE_SYM, KeyConfig.CODE_CTRL, KeyConfig.CODE_TAB, KeyConfig.CODE_ESC, KeyConfig.CODE_LEFT, KeyConfig.CODE_RIGHT, KeyConfig.CODE_UP, KeyConfig.CODE_DOWN, KeyConfig.CODE_ABC};
 
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, funcLabels);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);

@@ -44,10 +44,10 @@
         />
     <Preference
         android:key="ctrl_shortcut_customizer"
-        android:summary="Ctrlキーと文字キーの組み合わせ機能（カーソル移動など）をカスタマイズします"
-        android:title="Ctrlキーショートカットの設定">
+        android:summary="Ctrlキーや特殊キー（Space, Enter, Tab, Backspace等）のショートカット機能をカスタマイズします"
+        android:title="ショートカットキーのカスタマイズ">
         <intent
-            android:targetClass="io.github.kachaya.skk.CtrlShortcutActivity"
+            android:targetClass="io.github.kachaya.skk.ShortcutActivity"
             android:targetPackage="io.github.kachaya.skk" />
     </Preference>
 </PreferenceScreen>

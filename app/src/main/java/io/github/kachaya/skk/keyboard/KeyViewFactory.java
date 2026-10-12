@@ -33,7 +33,6 @@ public class KeyViewFactory {
 
         // ContextThemeWrapper を使用してスタイルを適用した Button を生成
         Button b = new Button(new ContextThemeWrapper(themedContext, style), null, 0);
-        b.setText(config.label);
         b.setTag(config);
         b.setAllCaps(false);
         b.setPadding(0, 0, 0, 0);
@@ -41,11 +40,51 @@ public class KeyViewFactory {
         // 背景を明示的に設定（Borderless スタイルによる背景消失の防止）
         b.setBackgroundResource(bgRes);
 
-        // ラベルが 2 文字以上の場合はフォントサイズを調整（縮小）
-        if (config.label != null && config.label.length() >= 2) {
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        }
+        // ラベルテキストとフォントサイズを設定
+        updateKeyButton(b, config);
 
         return b;
+    }
+
+    /**
+     * キーボタンの構成（ラベル、フォントサイズ、機能キー用背景・テキスト色）を最新の KeyConfig に更新します。
+     *
+     * @param b 対象の Button
+     * @param config 設定するキーの構成情報
+     */
+    public static void updateKeyButton(Button b, KeyConfig config) {
+        if (b == null) return;
+        if (config == null) {
+            updateKeyLabel(b, "");
+            b.setTag(null);
+            return;
+        }
+
+        b.setTag(config);
+        updateKeyLabel(b, config.label);
+
+        boolean isFunctional = (config.code != KeyConfig.CODE_NONE);
+        int bgRes = isFunctional ? R.drawable.bg_function_button_selector : R.drawable.bg_character_button_selector;
+        b.setBackgroundResource(bgRes);
+
+        Context themedContext = InputService.getThemedContext(b.getContext());
+        int textColorRes = isFunctional ? R.color.function_button_fg : R.color.character_button_fg;
+        b.setTextColor(androidx.core.content.ContextCompat.getColor(themedContext, textColorRes));
+    }
+
+    /**
+     * キーボタンのラベルテキストを設定し、文字数に応じて適切なフォントサイズ（2文字以上は12sp、1文字以下は22sp）を適用します。
+     *
+     * @param b 対象の Button
+     * @param label 設定するラベル文字列
+     */
+    public static void updateKeyLabel(Button b, String label) {
+        if (b == null) return;
+        b.setText(label);
+        if (label != null && label.length() >= 2) {
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        } else {
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        }
     }
 }

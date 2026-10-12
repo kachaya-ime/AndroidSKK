@@ -33,6 +33,7 @@ public class KeyConfig {
     public static final int CODE_CANCEL = 15;   // Graffitiのキャンセル、右下→左上
     public static final int CODE_8_2_8 = 16;    // Graffitiでは未定義、左下→右上→左下
     public static final int CODE_10_4_10 = 17;  // Graffitiでは未定義、左上→右下→左上
+    public static final int CODE_ESC = 18;
 
     /** ファイル保存用の識別名に変換します */
     public static String codeToString(int code) {
@@ -63,6 +64,8 @@ public class KeyConfig {
                 return "GAP";
             case CODE_ABC:
                 return "ABC";
+            case CODE_ESC:
+                return "ESC";
             default:
                 return null;
         }
@@ -100,6 +103,9 @@ public class KeyConfig {
                 return CODE_GAP;
             case "ABC":
                 return CODE_ABC;
+            case "ESC":
+            case "ESCAPE":
+                return CODE_ESC;
             default:
                 return CODE_NONE;
         }
@@ -120,6 +126,8 @@ public class KeyConfig {
                 return "Ctrl";
             case CODE_TAB:
                 return "Tab";
+            case CODE_ESC:
+                return "Esc";
             case CODE_LEFT:
                 return "◂";
             case CODE_UP:

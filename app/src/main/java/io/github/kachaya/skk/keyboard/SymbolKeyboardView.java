@@ -115,7 +115,7 @@ public class SymbolKeyboardView extends KeyboardView {
     }
 
     /**
-     * 選択されている記号セットのラベルをボタンに反映させます。
+     * 選択されている記号セットのラベルおよびスタイル（機能キーか文字キーか）をボタンに反映させます。
      */
     private void updateSymbolButtons() {
         List<KeyConfig> currentSet = mIsAlternativeSymbols ? mSymbolsSecondary : mSymbolsPrimary;
@@ -123,13 +123,11 @@ public class SymbolKeyboardView extends KeyboardView {
             Button b = mSymbolButtons.get(i);
             if (i < currentSet.size()) {
                 KeyConfig config = currentSet.get(i);
-                b.setText(config.label);
-                b.setTag(config);
+                KeyViewFactory.updateKeyButton(b, config);
                 b.setEnabled(true);
                 b.setClickable(true);
             } else {
-                b.setText("");
-                b.setTag(null);
+                KeyViewFactory.updateKeyButton(b, null);
                 b.setEnabled(false);
                 b.setClickable(false);
             }
