@@ -139,6 +139,46 @@ https://jdbm.sourceforge.net/
 
 - **unidic-mecab-2.1.2**: [https://clrd.ninjal.ac.jp/unidic_archive/cwj/2.1.2/]
 
+### llama.cpp
+
+本ソフトウェアは、Zenz AI かな漢字変換（オンデバイス LLM 推論）のバックエンドエンジンとして miwa 氏 (ensan-hcl) によるパッチ版 llama.cpp を使用しています。
+
+- **リポジトリ**: [https://github.com/ensan-hcl/llama.cpp](https://github.com/ensan-hcl/llama.cpp) (本家: [ggerganov/llama.cpp](https://github.com/ggerganov/llama.cpp))
+- **開発・パッチ提供**: miwa 氏 (ensan-hcl) / Georgi Gerganov and contributors
+- **ライセンス**: MIT License
+
+```
+MIT License
+
+Copyright (c) 2023-2024 Georgi Gerganov
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Zenz AI かな漢字変換モデル
+
+本ソフトウェアのオンデバイス LLM 変換機能には、miwa 氏 (ensan-hcl) により開発・公開されている日本語かな漢字変換モデル Zenz を使用しています。
+
+- **リポジトリ**: [https://huggingface.co/ensan-hcl/Zenz-v3.2](https://huggingface.co/ensan-hcl/Zenz-v3.2)
+- **開発者**: miwa 氏 (ensan-hcl)
+- **ライセンス**: Apache License, Version 2.0
+
 ### 商標・権利関係について
 
 - 「Palm」「Palm V」「Graffiti® 」および「Graffiti® for Android™」は、該当する権利者（株式会社ACCESS等）の商標または登録商標です。

@@ -259,12 +259,15 @@ public class InputView extends LinearLayout {
                 config.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES);
 
         boolean isPhysical = mInputService != null ? mInputService.hasHardwareKeyboardConnected() : hasHardwareKeyboard;
+        boolean showSymbolBar = prefs.getBoolean(PrefKeys.PHYSICAL_KEYBOARD_SHOW_SYMBOL_BAR, true);
         String type;
         if (isPhysical) {
-            boolean showSymbolBar = prefs.getBoolean(PrefKeys.PHYSICAL_KEYBOARD_SHOW_SYMBOL_BAR, true);
             type = showSymbolBar ? PrefKeys.KEYBOARD_TYPE_SYMBOLS : PrefKeys.KEYBOARD_TYPE_NONE;
         } else {
             type = prefs.getString(PrefKeys.KEYBOARD_TYPE, PrefKeys.KEYBOARD_TYPE_QWERTY);
+            if (PrefKeys.KEYBOARD_TYPE_SYMBOLS.equals(type) && !showSymbolBar) {
+                type = PrefKeys.KEYBOARD_TYPE_NONE;
+            }
         }
         mStrokeAlign = prefs.getString(PrefKeys.STROKE_ALIGN, "right");
         mTabletAlign = prefs.getString(PrefKeys.TABLET_ALIGN, "right");
@@ -310,7 +313,7 @@ public class InputView extends LinearLayout {
         long updatedAt = prefs.getLong(LayoutManager.PREF_LAYOUT_UPDATED, 0);
 
         // 以前の値と比較して、実際に変更があったかを確認する
-        boolean changed = (mKeyboardType != null) && (
+        boolean changed = (mKeyboardType == null) || (
                 !type.equals(mKeyboardType) ||
                         updatedAt != mLayoutUpdatedAt ||
                         mStrokeWidthScale != strokeWidthScale ||
@@ -827,7 +830,7 @@ public class InputView extends LinearLayout {
                 mBtnExpandCandidates.setText("▲");
             }
         } else {
-            mKeyboardLayout.setVisibility(VISIBLE);
+            mKeyboardLayout.setVisibility(PrefKeys.KEYBOARD_TYPE_NONE.equals(mKeyboardType) ? GONE : VISIBLE);
             if (mCandidateExpandedScroll != null) {
                 mCandidateExpandedScroll.setVisibility(GONE);
             }
@@ -1003,7 +1006,7 @@ public class InputView extends LinearLayout {
             if (mCandidatesView != null) mCandidatesView.setVisibility(GONE);
             if (mBtnExpandCandidates != null) mBtnExpandCandidates.setVisibility(GONE);
             if (mCandidateExpandedScroll != null) mCandidateExpandedScroll.setVisibility(GONE);
-            mKeyboardLayout.setVisibility(VISIBLE);
+            mKeyboardLayout.setVisibility(PrefKeys.KEYBOARD_TYPE_NONE.equals(mKeyboardType) ? GONE : VISIBLE);
             return;
         }
         if (mCandidateBarLayout != null) mCandidateBarLayout.setVisibility(VISIBLE);
@@ -1028,7 +1031,7 @@ public class InputView extends LinearLayout {
         if (mBtnExpandCandidates != null) mBtnExpandCandidates.setVisibility(GONE);
         if (mCandidateExpandedScroll != null) mCandidateExpandedScroll.setVisibility(GONE);
 
-        mKeyboardLayout.setVisibility(VISIBLE);
+        mKeyboardLayout.setVisibility(PrefKeys.KEYBOARD_TYPE_NONE.equals(mKeyboardType) ? GONE : VISIBLE);
         updateExpansionState();
     }
 
@@ -1040,8 +1043,18 @@ public class InputView extends LinearLayout {
 
     public void hideFullWidthCandidatePopup() {
         if (mCandidatePopup != null && mCandidatePopup.isShowing()) {
-            mCandidatePopup.dismiss();
+            try {
+                mCandidatePopup.dismiss();
+            } catch (Exception e) {
+                // ignore
+            }
         }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        hideFullWidthCandidatePopup();
     }
 
     public void updateCandidatePopupPosition() {
@@ -1049,7 +1062,11 @@ public class InputView extends LinearLayout {
             return;
         }
         if (mInputService != null && mInputService.isCursorInvisible()) {
-            mCandidatePopup.dismiss();
+            try {
+                mCandidatePopup.dismiss();
+            } catch (Exception e) {
+                // ignore
+            }
             return;
         }
 
@@ -1179,6 +1196,17 @@ public class InputView extends LinearLayout {
     private void showPopupAtScreenLocationWithSize(PopupWindow popup, int screenX, int screenY, int width, int height) {
         View anchor = getRootView();
         if (anchor == null) anchor = this;
+
+        if (anchor.getWindowToken() == null || !anchor.isAttachedToWindow()) {
+            if (popup != null && popup.isShowing()) {
+                try {
+                    popup.dismiss();
+                } catch (Exception e) {
+                    // ignore
+                }
+            }
+            return;
+        }
 
         int[] loc = new int[2];
         anchor.getLocationOnScreen(loc);

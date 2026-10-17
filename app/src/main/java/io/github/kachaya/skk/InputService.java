@@ -16,6 +16,7 @@ import android.os.SystemClock;
 import android.text.InputType;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -122,7 +123,11 @@ public class InputService extends InputMethodService implements SharedPreference
     /** ツールチップを閉じる実行タスク。 */
     private final Runnable mHideRunnable = () -> {
         if (!mIsRegistering && mTooltipPopup != null) {
-            mTooltipPopup.dismiss();
+            try {
+                mTooltipPopup.dismiss();
+            } catch (Exception e) {
+                // ignore
+            }
         }
     };
     /** ウィンドウ表示時のツールチップ表示遅延用タスク。 */
@@ -158,7 +163,11 @@ public class InputService extends InputMethodService implements SharedPreference
         mInputView = null;
         setInputView(onCreateInputView());
         if (mTooltipPopup != null && mTooltipPopup.isShowing()) {
-            mTooltipPopup.dismiss();
+            try {
+                mTooltipPopup.dismiss();
+            } catch (Exception e) {
+                // ignore
+            }
             mTooltipPopup = null;
         }
     }
@@ -551,7 +560,11 @@ public class InputService extends InputMethodService implements SharedPreference
         }
         // カーソルが不可視になったらツールチップも消す
         if (mIsCursorInvisible) {
-            mTooltipPopup.dismiss();
+            try {
+                mTooltipPopup.dismiss();
+            } catch (Exception e) {
+                // ignore
+            }
             return;
         }
 
@@ -655,13 +668,16 @@ public class InputService extends InputMethodService implements SharedPreference
     }
 
     private View getAnchorView() {
-        if (mInputView != null && mInputView.getWindowToken() != null) {
+        if (mInputView != null && mInputView.getWindowToken() != null && mInputView.isAttachedToWindow()) {
             return mInputView.getRootView();
         }
         try {
             Dialog dialog = getWindow();
             if (dialog != null && dialog.getWindow() != null) {
-                return dialog.getWindow().getDecorView();
+                View decorView = dialog.getWindow().getDecorView();
+                if (decorView.getWindowToken() != null && decorView.isAttachedToWindow()) {
+                    return decorView;
+                }
             }
         } catch (Exception e) {
             // ignore
@@ -682,7 +698,16 @@ public class InputService extends InputMethodService implements SharedPreference
      */
     private void showPopupAtScreenLocation(PopupWindow popup, int screenX, int screenY) {
         View anchor = getAnchorView();
-        if (anchor == null) return;
+        if (anchor == null || anchor.getWindowToken() == null || !anchor.isAttachedToWindow()) {
+            if (popup != null && popup.isShowing()) {
+                try {
+                    popup.dismiss();
+                } catch (Exception e) {
+                    // ignore
+                }
+            }
+            return;
+        }
 
         int[] loc = new int[2];
         anchor.getLocationOnScreen(loc);
@@ -1188,15 +1213,30 @@ public class InputService extends InputMethodService implements SharedPreference
     }
 
     /**
-     * 物理キーボードが接続されているかどうかを判定します。
+     * 物理キーボード（本体キーボード、内蔵キーボード、または外付けBluetooth/USBキーボード）が接続されているかどうかを判定します。
      *
      * @return 物理キーボードが接続されている場合は true
      */
     public boolean hasHardwareKeyboardConnected() {
         Configuration config = getResources().getConfiguration();
-        return (config.keyboard != Configuration.KEYBOARD_NOKEYS &&
+        if (config.keyboard != Configuration.KEYBOARD_NOKEYS &&
                 config.keyboard != Configuration.KEYBOARD_UNDEFINED &&
-                config.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES);
+                config.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES) {
+            return true;
+        }
+
+        // Configuration で検出されない外付け物理キーボード（Bluetooth/USB 等）もチェック
+        int[] deviceIds = InputDevice.getDeviceIds();
+        for (int id : deviceIds) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device != null && !device.isVirtual()) {
+                if ((device.getSources() & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD
+                        && device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -1437,13 +1477,21 @@ public class InputService extends InputMethodService implements SharedPreference
         mHideHandler.removeCallbacks(mHideRunnable);
         mHideHandler.removeCallbacks(mShowTooltipRunnable);
         if (mTooltipPopup != null) {
-            mTooltipPopup.dismiss();
+            try {
+                mTooltipPopup.dismiss();
+            } catch (Exception e) {
+                // ignore
+            }
         }
         if (mInputView != null) {
             mInputView.hideFloatingCandidates();
         }
         if (mHelpPopup != null) {
-            mHelpPopup.dismiss();
+            try {
+                mHelpPopup.dismiss();
+            } catch (Exception e) {
+                // ignore
+            }
         }
     }
 
@@ -1591,7 +1639,7 @@ public class InputService extends InputMethodService implements SharedPreference
         int helpHeight = helpView.getMeasuredHeight();
 
         View anchor = getAnchorView();
-        if (anchor != null) {
+        if (anchor != null && anchor.getWindowToken() != null && anchor.isAttachedToWindow()) {
             int[] loc = new int[2];
             anchor.getLocationOnScreen(loc);
 

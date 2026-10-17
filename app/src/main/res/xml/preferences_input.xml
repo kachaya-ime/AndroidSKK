@@ -36,18 +36,5 @@
         android:summary="URI入力時に自動的に英字モードに切り替えます"
         android:title="入力形式による自動モード切替"
         />
-    <SwitchPreference
-        android:defaultValue="false"
-        android:key="s_and_s"
-        android:summary="スペースキーをShiftキーとして使います"
-        android:title="SandS"
-        />
-    <Preference
-        android:key="ctrl_shortcut_customizer"
-        android:summary="Ctrlキーや特殊キー（Space, Enter, Tab, Backspace等）のショートカット機能をカスタマイズします"
-        android:title="ショートカットキーのカスタマイズ">
-        <intent
-            android:targetClass="io.github.kachaya.skk.ShortcutActivity"
-            android:targetPackage="io.github.kachaya.skk" />
-    </Preference>
+
 </PreferenceScreen>

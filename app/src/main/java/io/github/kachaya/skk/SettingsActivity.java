@@ -6,12 +6,11 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.provider.Settings;
 import android.os.Bundle;
-import android.text.Html;
-import android.text.Spanned;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -23,6 +22,7 @@ import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.fragment.app.Fragment;
+import androidx.preference.EditTextPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceFragmentCompat;
@@ -449,6 +449,40 @@ public class SettingsActivity extends AppCompatActivity implements
     }
 
     /**
+     * Zenz AI 変換設定サブ画面のフラグメントクラスです。
+     * <p>
+     * モデルファイルのパス、CPUスレッド数、コンテキストサイズ、生成・サンプリングパラメータを管理します。
+     * </p>
+     */
+    public static class ZenzSettingsFragment extends PreferenceFragmentCompat {
+        @Override
+        public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
+            setPreferencesFromResource(R.xml.preferences_zenz, rootKey);
+
+            bindSummaryWithDescription("zenz_temperature", "出力のランダム性（0.0で確定・安定）", "0.0");
+            bindSummaryWithDescription("zenz_top_p", "累積確率による候補絞り込み（上位N%）", "0.90");
+            bindSummaryWithDescription("zenz_top_k", "件数による候補絞り込み（上位N件）", "50");
+            bindSummaryWithDescription("zenz_threads", "推論に使用するCPUスレッド数", "4");
+            bindSummaryWithDescription("zenz_ctx_size", "LLMのコンテキストウィンドウサイズ", "512");
+            bindSummaryWithDescription("zenz_max_tokens", "1回の変換で生成する最大トークン数", "16");
+            bindSummaryWithDescription("zenz_max_candidates", "ブランチサンプリングで取得する候補数", "3");
+        }
+
+        private void bindSummaryWithDescription(String key, String description, String defaultValue) {
+            EditTextPreference pref = findPreference(key);
+            if (pref != null) {
+                pref.setSummaryProvider(preference -> {
+                    String value = pref.getText();
+                    if (value == null || value.trim().isEmpty()) {
+                        value = defaultValue;
+                    }
+                    return value + " （" + description + "）";
+                });
+            }
+        }
+    }
+
+    /**
      * 現在の設定（SharedPreferences およびキーボードレイアウト）を JSON ファイルにバックアップします。
      *
      * @param uri 保存先ファイルの URI
@@ -557,38 +591,16 @@ public class SettingsActivity extends AppCompatActivity implements
     }
 
     /**
-     * assets/legal_info.txt から法的情報を読み込んでダイアログ表示します。
+     * assets/legal_info.html から法的情報を WebView でダイアログ表示します。
      */
     private void showLegalInfoDialog() {
-        StringBuilder markdownBuilder = new StringBuilder();
+        WebView webView = new WebView(this);
+        webView.loadUrl("file:///android_asset/legal_info.html");
 
-        try (InputStream inputStream = getAssets().open("legal_info.txt");
-             InputStreamReader streamReader = new InputStreamReader(inputStream, StandardCharsets.UTF_8);
-             BufferedReader reader = new BufferedReader(streamReader)) {
-
-            String line;
-            while ((line = reader.readLine()) != null) {
-                markdownBuilder.append(line).append("\n");
-            }
-
-            String htmlText = markdownBuilder.toString();
-            htmlText = htmlText.replaceAll("(?s)```(.*?)```", "<br><tt>$1</tt><br>");
-            htmlText = htmlText.replaceAll("(?m)^###\\s+(.+)$", "<br><b>◆ $1</b><br>");
-            htmlText = htmlText.replaceAll("(?m)^##\\s+(.+)$", "<br><b>■ $1</b><hr>");
-            htmlText = htmlText.replaceAll("\\*\\*(.*?)\\*\\*", "<b>$1</b>");
-            htmlText = htmlText.replaceAll("(?m)^-\\s+(.+)$", "・ $1<br>");
-            htmlText = htmlText.replaceAll("\n", "<br>");
-
-            Spanned spannedText = Html.fromHtml(htmlText, Html.FROM_HTML_MODE_LEGACY);
-
-            new AlertDialog.Builder(this)
-                    .setTitle("法的情報・ライセンス")
-                    .setMessage(spannedText)
-                    .setPositiveButton("閉じる", null)
-                    .show();
-        } catch (IOException e) {
-            Toast.makeText(this, "ファイルの読み込みに失敗しました", Toast.LENGTH_SHORT).show();
-            Log.e("SettingsActivity", "Failed to read license file", e);
-        }
+        new AlertDialog.Builder(this)
+                .setTitle("法的情報・ライセンス")
+                .setView(webView)
+                .setPositiveButton("閉じる", null)
+                .show();
     }
 }

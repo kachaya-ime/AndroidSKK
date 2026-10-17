@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Resources;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -35,6 +37,10 @@ import io.github.kachaya.skk.InputService;
 import io.github.kachaya.skk.R;
 import io.github.kachaya.skk.SettingsActivity;
 
+import io.github.kachaya.ime.zenz.ZenzCandidate;
+import io.github.kachaya.ime.zenz.ZenzEngine;
+import io.github.kachaya.ime.zenz.ZenzListener;
+
 /**
  * SKK の入力・変換ロジックを統括する engine クラスです。
  * <p>
@@ -53,6 +59,9 @@ public class SKKEngine {
     private final Context mContext;
     /** ローマ字かな変換エンジン。 */
     private final RomajiConverter mConverter;
+    /** Zenz AI かな漢字変換エンジン。 */
+    private ZenzEngine mZenzEngine;
+    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
 
     public RomajiConverter getConverter() {
         return mConverter;
@@ -182,6 +191,7 @@ public class SKKEngine {
         mFullWidthSeparatorMap.put(",", "、");
         RomajiConverter.setSeparator(",", "、");
         if (mContext != null) {
+            mZenzEngine = new ZenzEngine(mContext);
             readPrefs();
             updateColors();
         } else {
@@ -243,6 +253,10 @@ public class SKKEngine {
         mShowAnnotation = prefs.getBoolean("show_annotation", true);
 
         mShortcutMap = KeyShortcutManager.loadMappings(prefs);
+
+        if (mZenzEngine != null) {
+            mZenzEngine.reloadPreferences(prefs);
+        }
 
         logI("readPrefs: useKutenJp =" + useKutenJp);
         logI("readPrefs: useToutenJp =" + useToutenJp);
@@ -1479,8 +1493,8 @@ public class SKKEngine {
             return false;
         }
 
-        // カーソル直前の文字列を取得（最大50文字）
-        CharSequence textBefore = ic.getTextBeforeCursor(50, 0);
+        // カーソル直前の文字列を取得（最大100文字）
+        CharSequence textBefore = ic.getTextBeforeCursor(100, 0);
         if (textBefore == null || textBefore.length() == 0) {
             return false;
         }
@@ -1501,47 +1515,71 @@ public class SKKEngine {
         }
 
         String fullHiragana = hiraganaRev.reverse().toString();
-        String targetHeadword = null;
+        boolean isZenzActive = mZenzEngine != null && mZenzEngine.isEnabled();
 
-        // 末尾に接する辞書ヒット最長の見出し語を探す（例: "きょうはかんじ" -> "かんじ"）
-        for (int start = 0; start < fullHiragana.length(); start++) {
-            String sub = fullHiragana.substring(start);
-            List<Candidate> res = mDictionary.findCandidates(sub, null);
-            if (res != null && !res.isEmpty()) {
-                targetHeadword = sub;
-                break;
+        if (isZenzActive) {
+            // Zenz AI (後から変換): SKK候補は使わず、Zenzエンジン候補のみを使用
+            String targetHeadword = fullHiragana;
+            String leftContext = "";
+            if (textBefore.length() > targetHeadword.length()) {
+                leftContext = textBefore.subSequence(0, textBefore.length() - targetHeadword.length()).toString();
             }
-        }
 
-        // 辞書にヒットしなかった場合は、抽出したひらがな全体を見出し語とする
-        if (targetHeadword == null) {
-            targetHeadword = fullHiragana;
-        }
+            ic.deleteSurroundingText(targetHeadword.length(), 0);
 
-        // エディタ上のカーソル前の該当文字列（targetHeadword の長さ分）を削除
-        ic.deleteSurroundingText(targetHeadword.length(), 0);
+            mPostConversionOriginalText = targetHeadword;
+            mPostConversionIsAfterCursor = false;
 
-        mPostConversionOriginalText = targetHeadword;
-        mPostConversionIsAfterCursor = false;
+            mHeadword.setLength(0);
+            mHeadword.append(targetHeadword);
+            mOkurigana = null;
+            mOkuriConsonant = null;
 
-        // SKKエンジンの見出し語にセットして変換開始
-        mHeadword.setLength(0);
-        mHeadword.append(targetHeadword);
-        mOkurigana = null;
-        mOkuriConsonant = null;
+            changeState(SKKStatePostConversion.INSTANCE);
+            mCandidateList = new ArrayList<>();
+            mCurrentCandidateIndex = 0;
+            updateCandidates();
 
-        boolean success = conversionStartInternal(false, false);
-        if (!success) {
-            if (mEnableLearning) {
-                registerStart(false);
+            startZenzConversion(targetHeadword, leftContext);
+            updateComposingText();
+            return true;
+        } else {
+            // Zenz非使用時: SKK辞書から最長一致を検索
+            String targetHeadword = null;
+            for (int start = 0; start < fullHiragana.length(); start++) {
+                String sub = fullHiragana.substring(start);
+                List<Candidate> res = mDictionary.findCandidates(sub, null);
+                if (res != null && !res.isEmpty()) {
+                    targetHeadword = sub;
+                    break;
+                }
+            }
+            if (targetHeadword == null) {
+                targetHeadword = fullHiragana;
+            }
+
+            ic.deleteSurroundingText(targetHeadword.length(), 0);
+
+            mPostConversionOriginalText = targetHeadword;
+            mPostConversionIsAfterCursor = false;
+
+            mHeadword.setLength(0);
+            mHeadword.append(targetHeadword);
+            mOkurigana = null;
+            mOkuriConsonant = null;
+
+            boolean success = conversionStartInternal(false, false);
+            if (success) {
+                changeState(SKKStatePostConversion.INSTANCE);
             } else {
-                commitTextSKK(mMode.convertText(mHeadword), 1);
+                restorePostConversion();
                 reset();
                 changeState(SKKStateDirect.INSTANCE);
             }
+
+            updateComposingText();
+            return true;
         }
-        updateComposingText();
-        return true;
     }
 
     /**
@@ -1555,8 +1593,8 @@ public class SKKEngine {
             return false;
         }
 
-        // カーソル直後の文字列を取得（最大50文字）
-        CharSequence textAfter = ic.getTextAfterCursor(50, 0);
+        // カーソル直後の文字列を取得（最大100文字）
+        CharSequence textAfter = ic.getTextAfterCursor(100, 0);
         if (textAfter == null || textAfter.length() == 0) {
             return false;
         }
@@ -1577,47 +1615,116 @@ public class SKKEngine {
         }
 
         String fullHiragana = hiraganaBuf.toString();
-        String targetHeadword = null;
+        boolean isZenzActive = mZenzEngine != null && mZenzEngine.isEnabled();
 
-        // 辞書にヒットする最長の見出し語を探す（例: "かんじを" -> "かんじ"）
-        for (int len = fullHiragana.length(); len > 0; len--) {
-            String sub = fullHiragana.substring(0, len);
-            List<Candidate> res = mDictionary.findCandidates(sub, null);
-            if (res != null && !res.isEmpty()) {
-                targetHeadword = sub;
-                break;
+        if (isZenzActive) {
+            // Zenz AI (後から変換): SKK候補は使わず、Zenzエンジン候補のみを使用
+            String targetHeadword = fullHiragana;
+            String leftContext = "";
+            CharSequence textBefore = ic.getTextBeforeCursor(100, 0);
+            if (textBefore != null) {
+                leftContext = textBefore.toString();
             }
-        }
 
-        // 辞書にヒットしなかった場合は、抽出したひらがな全体を見出し語とする
-        if (targetHeadword == null) {
-            targetHeadword = fullHiragana;
-        }
+            ic.deleteSurroundingText(0, targetHeadword.length());
 
-        // エディタ上のカーソル以降の該当文字列（targetHeadword の長さ分）を削除
-        ic.deleteSurroundingText(0, targetHeadword.length());
+            mPostConversionOriginalText = targetHeadword;
+            mPostConversionIsAfterCursor = true;
 
-        mPostConversionOriginalText = targetHeadword;
-        mPostConversionIsAfterCursor = true;
+            mHeadword.setLength(0);
+            mHeadword.append(targetHeadword);
+            mOkurigana = null;
+            mOkuriConsonant = null;
 
-        // SKKエンジンの見出し語にセットして変換開始
-        mHeadword.setLength(0);
-        mHeadword.append(targetHeadword);
-        mOkurigana = null;
-        mOkuriConsonant = null;
+            changeState(SKKStatePostConversion.INSTANCE);
+            mCandidateList = new ArrayList<>();
+            mCurrentCandidateIndex = 0;
+            updateCandidates();
 
-        boolean success = conversionStartInternal(false, false);
-        if (!success) {
-            if (mEnableLearning) {
-                registerStart(false);
+            startZenzConversion(targetHeadword, leftContext);
+            updateComposingText();
+            return true;
+        } else {
+            // Zenz非使用時: SKK辞書から最長一致を検索
+            String targetHeadword = null;
+            for (int len = fullHiragana.length(); len > 0; len--) {
+                String sub = fullHiragana.substring(0, len);
+                List<Candidate> res = mDictionary.findCandidates(sub, null);
+                if (res != null && !res.isEmpty()) {
+                    targetHeadword = sub;
+                    break;
+                }
+            }
+            if (targetHeadword == null) {
+                targetHeadword = fullHiragana;
+            }
+
+            ic.deleteSurroundingText(0, targetHeadword.length());
+
+            mPostConversionOriginalText = targetHeadword;
+            mPostConversionIsAfterCursor = true;
+
+            mHeadword.setLength(0);
+            mHeadword.append(targetHeadword);
+            mOkurigana = null;
+            mOkuriConsonant = null;
+
+            boolean success = conversionStartInternal(false, false);
+            if (success) {
+                changeState(SKKStatePostConversion.INSTANCE);
             } else {
-                commitTextSKK(mMode.convertText(mHeadword), 1);
+                restorePostConversion();
                 reset();
                 changeState(SKKStateDirect.INSTANCE);
             }
+
+            updateComposingText();
+            return true;
         }
-        updateComposingText();
-        return true;
+    }
+
+    /**
+     * Zenz AI かな漢字変換エンジンに非同期リクエストを送信し、結果を候補リストに逐次反映します。
+     */
+    private void startZenzConversion(String reading, String leftContext) {
+        if (mZenzEngine == null || !mZenzEngine.isEnabled()) {
+            return;
+        }
+
+        mZenzEngine.convertAsync(reading, leftContext, new ZenzListener() {
+            @Override
+            public void onCandidateAvailable(ZenzCandidate candidate) {
+                if (candidate == null) {
+                    return;
+                }
+                Candidate skkCand = new Candidate(candidate.getReading(), candidate.getSurface(), "Zenz AI");
+                mMainHandler.post(() -> addZenzCandidate(skkCand));
+            }
+
+            @Override
+            public void onConversionComplete() {
+                mMainHandler.post(() -> updateCandidates());
+            }
+        });
+    }
+
+    /**
+     * Zenz AI から生成された変換候補を1つずつ安全に候補リスト末尾へ追加し、リアルタイムに画面更新します。
+     */
+    private synchronized void addZenzCandidate(Candidate candidate) {
+        if (mCandidateList == null) {
+            mCandidateList = new ArrayList<>();
+        }
+
+        String key = getCandidateDisplayKey(candidate);
+        for (Candidate c : mCandidateList) {
+            if (getCandidateDisplayKey(c).equals(key)) {
+                return;
+            }
+        }
+
+        mCandidateList.add(candidate);
+        updateCandidates();
     }
 
 
@@ -2131,7 +2238,7 @@ public class SKKEngine {
      */
     public String getCurrentCandidate() {
         if (mCandidateList.isEmpty()) {
-            return "";
+            return mHeadword.toString();
         }
         Candidate c = mCandidateList.get(mCurrentCandidateIndex);
         String candidate = c.candidate;
@@ -2166,6 +2273,7 @@ public class SKKEngine {
         String converted = halfWidth ? RomajiConverter.toHalfKatakana(candidateStr)
                 : RomajiConverter.toWideKatakana(candidateStr);
         commitTextSKK(converted, 1);
+        mPostConversionOriginalText = null;
         if (mRemainingHeadword != null) {
             String remaining = mRemainingHeadword;
             mRemainingHeadword = null;
@@ -2204,6 +2312,7 @@ public class SKKEngine {
         }
         CharSequence finalCandidate = mMode.convertText(candidateStr);
         commitTextSKK(finalCandidate, 1);
+        mPostConversionOriginalText = null;
 
         String key = mHeadword.toString();
         if (mOkuriConsonant != null) {

@@ -38,6 +38,21 @@ public class Candidate {
     public boolean isDynamic = false;
 
     /**
+     * 動的・AI変換候補オブジェクトを構築します。
+     *
+     * @param rawCandidate 元の読みまたはキー
+     * @param candidate    表示・確定用の表記文字列
+     * @param annotation   候補の注釈（例: "Zenz AI"）
+     */
+    public Candidate(String rawCandidate, String candidate, String annotation) {
+        this.rawCandidate = rawCandidate;
+        this.candidate = candidate;
+        this.annotation = annotation;
+        this.isUserDict = false;
+        this.isDynamic = true;
+    }
+
+    /**
      * 新しい変換候補オブジェクトを構築します。
      *
      * @param rawCandidate 生の辞書データ（アノテーション等を含む）
