@@ -193,4 +193,10 @@ class DictionaryTool : AppCompatActivity() {
             .setNegativeButton("いいえ", null)
             .show()
     }
+
+    private data class CandidateItem(
+        val displayText: String,
+        val rawValue: String,
+        val okurigana: String?
+    )
 }

@@ -24,16 +24,8 @@ class StrokeKeyboardView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : KeyboardView(context, attrs) {
 
-    /**
-     * ストローク入力ヘルプの表示リクエストを受け取るリスナーインターフェースです。
-     */
-    fun interface OnHelpListener {
-        /** ヘルプ表示が要求された際に呼び出されます。 */
-        fun onHelpTriggered()
-    }
-
-    /** ヘルプ通知用リスナー。 */
-    var onHelpListener: OnHelpListener? = null
+    /** ヘルプ通知用コールバック。 */
+    var onHelpTriggered: (() -> Unit)? = null
 
     /** アルファベット認識エンジン。 */
     private var alphabetStroke: Stroke
@@ -159,7 +151,7 @@ class StrokeKeyboardView @JvmOverloads constructor(
                 // エリア外（上方向）へのスワイプによるヘルプ表示判定
                 if (!helpTriggered && y < -touchTolerance * 2) {
                     helpTriggered = true
-                    onHelpListener?.onHelpTriggered()
+                    onHelpTriggered?.invoke()
                     strokePath.reset()
                     invalidate()
                     return true
@@ -221,7 +213,7 @@ class StrokeKeyboardView @JvmOverloads constructor(
      * 認識されたコードまたは文字を KeyConfig に変換し、リスナーへ通知します。
      */
     private fun processCode(code: Int) {
-        val listener = onKeyActionListener ?: return
+        val action = onKeyAction ?: return
         if (code == 0) return
 
         // ドットタップによる記号入力モードのキャンセル処理
@@ -237,7 +229,7 @@ class StrokeKeyboardView @JvmOverloads constructor(
             // 文字として処理
             KeyConfig(code.toChar().toString())
         }
-        listener.onKey(config)
+        action(config)
     }
 
     /**

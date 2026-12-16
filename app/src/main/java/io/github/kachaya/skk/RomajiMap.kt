@@ -7,6 +7,17 @@
  * 入力文字列に対する最長前方一致検索（Longest Prefix Match）を高速に行います。
  */
 internal class RomajiMap {
+
+    /**
+     * ローマ字かな変換の 1 つのノード（確定したルールまたは中間状態）を保持する不変クラスです。
+     */
+    data class RomajiNode(
+        val key: String,
+        val value: String?,
+        val next: String?,
+        val isLeaf: Boolean
+    )
+
     /**
      * ローマ字（キー）とそれに対応する変換情報ノードのマップ。
      * ルールとして登録された完全なキーのほか、その経路となる中間文字列もノードとして格納されます。

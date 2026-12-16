@@ -1,8 +1,13 @@
 ﻿package io.github.kachaya.skk
 
 import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.PointF
 import androidx.core.graphics.PathParser
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -17,6 +22,132 @@ import kotlin.math.min
  * @param dictionary このエンジンが認識対象とする辞書エントリのリスト
  */
 class Stroke(private val dictionary: List<StrokeDictionaryEntry>) {
+
+    /**
+     * ジェスチャから抽出された幾何学的な特徴量を保持するクラスです。
+     */
+    class FeatureVector(
+        /** 各区間の量子化された方向インデックス（0〜DIRECTION_COUNT-1） */
+        var dir: IntArray = IntArray(0),
+        /** 正規化された [0, 1] 空間での軌跡の全長 */
+        var normalizedLength: Double = 0.0,
+        /** 始点の移動方向インデックス */
+        var startDir: Int = 0,
+        /** 終点の移動方向インデックス */
+        var endDir: Int = 0,
+        /** 始点と終点の直線距離。閉じ具合の指標になります（'o'と'c'の区別など） */
+        var startEndDist: Double = 0.0,
+        /** X方向の総移動距離（絶対値の和）。往復運動の強さを示します（'c'と'e'の区別など） */
+        var travelX: Double = 0.0,
+        /** Y方向の総移動距離（絶対値の和） */
+        var travelY: Double = 0.0
+    )
+
+    /**
+     * ストローク辞書に含まれる一つのエントリ（文字コードと特徴量）を表すクラスです。
+     */
+    data class StrokeDictionaryEntry(
+        /** 文字コード（UnicodeまたはKey定数） */
+        val code: Int,
+        /** その文字に対応するジェスチャの特徴量 */
+        val fv: FeatureVector
+    )
+
+    /**
+     * SVG 形式のジェスチャ辞書データをパースするための一時エントリ構造体です。
+     */
+    private data class StrokeRawEntry(
+        val a: Int,
+        val n: Int,
+        val p: Int,
+        val svg: String
+    )
+
+    /**
+     * Path オブジェクトから座標を抽出し、点列に変換するためのクラスです。
+     */
+    private object StrokePathSampler {
+        fun sample(path: Path): List<PointF> {
+            val pm = PathMeasure(path, false)
+            val interval = pm.length / (DEFAULT_SAMPLING_COUNT - 1)
+            val pos = FloatArray(2)
+            return List(DEFAULT_SAMPLING_COUNT) { i ->
+                pm.getPosTan(i * interval, pos, null)
+                PointF(pos[0], pos[1])
+            }
+        }
+    }
+
+    /**
+     * 軌跡（点列）の前処理を行うクラスです。
+     */
+    private object StrokePreprocessor {
+        fun normalize(pts: List<PointF>): List<PointF> {
+            var minX = Float.MAX_VALUE
+            var minY = Float.MAX_VALUE
+            var maxX = -Float.MAX_VALUE
+            var maxY = -Float.MAX_VALUE
+            for (p in pts) {
+                minX = min(minX, p.x)
+                minY = min(minY, p.y)
+                maxX = max(maxX, p.x)
+                maxY = max(maxY, p.y)
+            }
+            val w = maxX - minX
+            val h = maxY - minY
+            val scaleX: Float
+            val scaleY: Float
+            when {
+                w < h / 3.0f -> {
+                    scaleX = 1.0f / max(h, 1e-9f)
+                    scaleY = scaleX
+                }
+                h < w / 3.0f -> {
+                    scaleX = 1.0f / max(w, 1e-9f)
+                    scaleY = scaleX
+                }
+                else -> {
+                    scaleX = 1.0f / max(w, 1e-9f)
+                    scaleY = 1.0f / max(h, 1e-9f)
+                }
+            }
+            return pts.map { p -> PointF((p.x - minX) * scaleX, (p.y - minY) * scaleY) }
+        }
+    }
+
+    /**
+     * 点列から幾何学的な特徴を抽出するクラスです。
+     */
+    private object StrokeFeatureExtractor {
+        fun extract(pts: List<PointF>): FeatureVector {
+            val n = pts.size - 1
+            val bucketSize = 360.0 / DIRECTION_COUNT
+            val dir = IntArray(n) { i ->
+                val angle = atan2((pts[i + 1].y - pts[i].y).toDouble(), (pts[i + 1].x - pts[i].x).toDouble())
+                val deg = (Math.toDegrees(angle) + 360) % 360
+                (((deg + bucketSize / 2.0) % 360) / bucketSize).toInt()
+            }
+            var normalizedLength = 0.0
+            var travelX = 0.0
+            var travelY = 0.0
+            for (i in 0 until n) {
+                val dx = pts[i + 1].x - pts[i].x
+                val dy = pts[i + 1].y - pts[i].y
+                normalizedLength += hypot(dx.toDouble(), dy.toDouble())
+                travelX += abs(dx)
+                travelY += abs(dy)
+            }
+            return FeatureVector(
+                dir = dir,
+                normalizedLength = normalizedLength,
+                startDir = dir.firstOrNull() ?: 0,
+                endDir = dir.lastOrNull() ?: 0,
+                startEndDist = hypot((pts[0].x - pts[n].x).toDouble(), (pts[0].y - pts[n].y).toDouble()),
+                travelX = travelX,
+                travelY = travelY
+            )
+        }
+    }
 
     /**
      * 入力された Path を解析し、最適な文字コードを特定します。

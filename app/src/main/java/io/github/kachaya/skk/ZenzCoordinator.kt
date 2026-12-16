@@ -44,15 +44,16 @@ class ZenzCoordinator(
         val zenz = zenzEngine
         if (zenz == null || !zenz.isEnabled) return
 
-        zenz.convertAsync(reading, leftContext, object : ZenzListener {
-            override fun onCandidateAvailable(candidate: ZenzCandidate) {
+        zenz.convertAsync(
+            reading = reading,
+            contextLeft = leftContext,
+            onCandidateAvailable = { candidate ->
                 val cand = Candidate(candidate.reading, candidate.surface, "Zenz AI")
                 mainHandler.post { onCandidateReceived(cand) }
-            }
-
-            override fun onConversionComplete() {
+            },
+            onConversionComplete = {
                 mainHandler.post { onConversionCompleted() }
             }
-        })
+        )
     }
 }

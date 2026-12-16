@@ -24,11 +24,8 @@ class EmojiKeyboardView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : KeyboardView(context, attrs) {
 
-    fun interface OnCloseListener {
-        fun onClose()
-    }
-
-    var onCloseListener: OnCloseListener? = null
+    /** 絵文字ピッカーを閉じるコールバック。 */
+    var onClose: (() -> Unit)? = null
 
     override var rowHeight: Int = 0
         set(value) {
@@ -93,7 +90,7 @@ class EmojiKeyboardView @JvmOverloads constructor(
             }
             setOnClickListener { v ->
                 performHapticFeedback(v)
-                onCloseListener?.onClose()
+                onClose?.invoke()
             }
         }
         topBar.addView(closeBtn)
@@ -105,7 +102,7 @@ class EmojiKeyboardView @JvmOverloads constructor(
             groupKeysProvider = { groupKeys },
             emojiGroupsProvider = { emojiGroups },
             onEmojiSelected = { emoji ->
-                onKeyActionListener?.onKey(KeyConfig(emoji))
+                onKeyAction?.invoke(KeyConfig(emoji))
             }
         )
         viewPager = ViewPager2(context).apply {

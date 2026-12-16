@@ -17,8 +17,8 @@ abstract class KeyboardView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : LinearLayout(context, attrs) {
 
-    /** キーアクションの通知先リスナー。 */
-    var onKeyActionListener: OnKeyActionListener? = null
+    /** キー押下時のアクション通知コールバック。 */
+    var onKeyAction: ((KeyConfig) -> Unit)? = null
 
     /** キーボードの行の高さ（ピクセル）。サブクラスで必要に応じてオーバーライドします。 */
     open var rowHeight: Int = 0

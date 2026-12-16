@@ -2,6 +2,7 @@ package io.github.kachaya.skk
 
 import android.annotation.SuppressLint
 import android.util.TypedValue
+import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -10,7 +11,12 @@ class EmojiPagerAdapter(
     private val groupKeysProvider: () -> List<String>,
     private val emojiGroupsProvider: () -> Map<String, List<EmojiItem>>,
     private val onEmojiSelected: (String) -> Unit
-) : RecyclerView.Adapter<EmojiPageViewHolder>() {
+) : RecyclerView.Adapter<EmojiPagerAdapter.PageViewHolder>() {
+
+    class PageViewHolder(
+        itemView: View,
+        val adapter: EmojiRecyclerViewAdapter
+    ) : RecyclerView.ViewHolder(itemView)
 
     var rowHeight: Int = 0
         @SuppressLint("NotifyDataSetChanged")
@@ -21,14 +27,14 @@ class EmojiPagerAdapter(
             }
         }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): EmojiPageViewHolder {
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageViewHolder {
         val padBottom = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, 24f, parent.context.resources.displayMetrics
         ).toInt()
 
         val adapter = EmojiRecyclerViewAdapter(parent.context).apply {
             rowHeight = this@EmojiPagerAdapter.rowHeight
-            onEmojiClickListener = EmojiRecyclerViewAdapter.OnEmojiClickListener { item ->
+            onEmojiClick = { item ->
                 onEmojiSelected(item.emoji)
             }
         }
@@ -47,10 +53,10 @@ class EmojiPagerAdapter(
             this.adapter = adapter
         }
 
-        return EmojiPageViewHolder(rv, adapter)
+        return PageViewHolder(rv, adapter)
     }
 
-    override fun onBindViewHolder(holder: EmojiPageViewHolder, position: Int) {
+    override fun onBindViewHolder(holder: PageViewHolder, position: Int) {
         val groupKeys = groupKeysProvider()
         if (position in groupKeys.indices) {
             val group = groupKeys[position]

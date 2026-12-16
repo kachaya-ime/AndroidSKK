@@ -259,17 +259,27 @@ class ZenzEngine(private val context: Context?) {
     /**
      * バックグラウンドスレッドで非同期にかな漢字変換を実行します。
      *
-     * @param reading     入力読み
+     * @param reading 入力読み
      * @param contextLeft 左文脈
-     * @param listener    結果受領用リスナー
+     * @param onCandidateAvailable 候補生成時のコールバック
+     * @param onConversionComplete 変換完了時のコールバック
+     * @param onError エラー発生時のコールバック
      */
-    fun convertAsync(reading: String?, contextLeft: String?, listener: ZenzListener?) {
+    fun convertAsync(
+        reading: String?,
+        contextLeft: String?,
+        onCandidateAvailable: ((ZenzCandidate) -> Unit)? = null,
+        onConversionComplete: (() -> Unit)? = null,
+        onError: ((Throwable) -> Unit)? = null
+    ) {
         if (!isEnabled || reading.isNullOrEmpty()) {
-            listener?.onConversionComplete()
+            onConversionComplete?.invoke()
             return
         }
 
-        executor.execute { convertSyncInternal(reading, contextLeft, listener) }
+        executor.execute {
+            convertSyncInternal(reading, contextLeft, onCandidateAvailable, onConversionComplete, onError)
+        }
     }
 
     private fun containsStopToken(text: String?): Boolean =
@@ -284,7 +294,13 @@ class ZenzEngine(private val context: Context?) {
     /**
      * バックグラウンドスレッドで実行されるストリーミング版・同期変換ロジックです。
      */
-    private fun convertSyncInternal(reading: String, contextLeft: String?, listener: ZenzListener?) {
+    private fun convertSyncInternal(
+        reading: String,
+        contextLeft: String?,
+        onCandidateAvailable: ((ZenzCandidate) -> Unit)?,
+        onConversionComplete: (() -> Unit)?,
+        onError: ((Throwable) -> Unit)?
+    ) {
         try {
             val prompt = formatPrompt(reading, contextLeft)
             logPrompt(prompt)
@@ -295,19 +311,19 @@ class ZenzEngine(private val context: Context?) {
             if (!evaluatePromptWithPrefixCache(promptTokens)) return
 
             val genStartPos = prepareGenerationStartPos(promptTokens.size)
-            val addedSurfaces = generateBranchCandidates(reading, genStartPos, maxTokens, listener)
+            val addedSurfaces = generateBranchCandidates(reading, genStartPos, maxTokens, onCandidateAvailable)
 
             native.nativeClearKvCacheAfter(promptTokens.size)
 
             // 最後にフォールバックの読み(ひらがな)とカタカナをリアルタイム送信
-            emitFallbackCandidates(reading, addedSurfaces, listener)
+            emitFallbackCandidates(reading, addedSurfaces, onCandidateAvailable)
         } catch (e: Exception) {
             Log.e(TAG, "Error during Zenz conversion", e)
-            listener?.let { mainHandler.post { it.onError(e) } }
+            onError?.let { cb -> mainHandler.post { cb(e) } }
         } finally {
             Log.i(TAG, "[ZENZ COMPLETE]")
             Log.i(TAG, "============================================================")
-            listener?.let { mainHandler.post { it.onConversionComplete() } }
+            onConversionComplete?.let { cb -> mainHandler.post { cb() } }
         }
     }
 
@@ -388,7 +404,7 @@ class ZenzEngine(private val context: Context?) {
         reading: String,
         genStartPos: Int,
         maxTokens: Int,
-        listener: ZenzListener?
+        onCandidateAvailable: ((ZenzCandidate) -> Unit)?
     ): MutableSet<String> {
         val addedSurfaces = mutableSetOf<String>()
         val topTokens = native.nativeSampleTopKTokens(config.maxCandidates)
@@ -411,7 +427,7 @@ class ZenzEngine(private val context: Context?) {
                 Log.i(TAG, "[ZENZ RECV RAW BRANCH $branch]: ${formatVisibleText(rawText)} => [SURFACE]: $surfaceResult")
                 Log.i(TAG, "[ZENZ ALIGNMENT BRANCH $branch]: ${zenzCandidate.alignments}")
 
-                postCandidate(listener, zenzCandidate)
+                postCandidate(onCandidateAvailable, zenzCandidate)
             }
         }
         return addedSurfaces
@@ -420,22 +436,22 @@ class ZenzEngine(private val context: Context?) {
     private fun emitFallbackCandidates(
         reading: String?,
         addedSurfaces: MutableSet<String>,
-        listener: ZenzListener?
+        onCandidateAvailable: ((ZenzCandidate) -> Unit)?
     ) {
         if (reading.isNullOrEmpty()) return
 
         if (addedSurfaces.add(reading)) {
-            postCandidate(listener, ZenzCandidate(reading, reading))
+            postCandidate(onCandidateAvailable, ZenzCandidate(reading, reading))
         }
 
         val katakana = toWideKatakana(reading)
         if (addedSurfaces.add(katakana)) {
-            postCandidate(listener, ZenzCandidate(katakana, katakana))
+            postCandidate(onCandidateAvailable, ZenzCandidate(katakana, katakana))
         }
     }
 
-    private fun postCandidate(listener: ZenzListener?, candidate: ZenzCandidate) {
-        listener?.let { mainHandler.post { it.onCandidateAvailable(candidate) } }
+    private fun postCandidate(onCandidateAvailable: ((ZenzCandidate) -> Unit)?, candidate: ZenzCandidate) {
+        onCandidateAvailable?.let { cb -> mainHandler.post { cb(candidate) } }
     }
 
     private fun generateSingleBranchText(
@@ -590,6 +606,73 @@ class ZenzEngine(private val context: Context?) {
             for (c in cs) {
                 append(toWideKatakana(c))
             }
+        }
+    }
+
+    /**
+     * Zenz かな漢字変換エンジンの動作パラメータや設定値を保持する不変設定クラスです。
+     */
+    data class ZenzConfig(
+        val modelPath: String = "",
+        val threads: Int = 4,
+        val ctxSize: Int = 512,
+        val maxTokens: Int = 16,
+        val maxCandidates: Int = 3,
+        val gpuLayers: Int = 0,
+        val temperature: Float = 0.0f,
+        val topP: Float = 0.90f,
+        val topK: Int = 50,
+        val useContext: Boolean = false
+    ) {
+        companion object {
+            const val PREF_KEY_CONVERSION_ENGINE = "conversion_engine"
+            const val ENGINE_VITERBI = "viterbi"
+            const val ENGINE_ZENZ = "zenz"
+
+            const val PREF_KEY_ZENZ_ENABLED = "zenz_enabled"
+            const val PREF_KEY_ZENZ_MODEL_PATH = "zenz_model_path"
+            const val PREF_KEY_ZENZ_THREADS = "zenz_threads"
+            const val PREF_KEY_ZENZ_CTX_SIZE = "zenz_ctx_size"
+            const val PREF_KEY_ZENZ_MAX_TOKENS = "zenz_max_tokens"
+            const val PREF_KEY_ZENZ_MAX_CANDIDATES = "zenz_max_candidates"
+            const val PREF_KEY_ZENZ_GPU_LAYERS = "zenz_gpu_layers"
+            const val PREF_KEY_ZENZ_TEMPERATURE = "zenz_temperature"
+            const val PREF_KEY_ZENZ_TOP_P = "zenz_top_p"
+            const val PREF_KEY_ZENZ_TOP_K = "zenz_top_k"
+            const val PREF_KEY_ZENZ_USE_CONTEXT = "zenz_use_context"
+
+            const val DEFAULT_ASSET_MODEL_NAME = "zenz-v3.2-xsmall.gguf"
+
+            /**
+             * SharedPreferences からキーを読み込んで ZenzConfig インスタンスを構築します。
+             *
+             * @param prefs SharedPreferences オブジェクト
+             * @return 読み込んだ設定値で構築された ZenzConfig
+             */
+            fun fromPreferences(prefs: SharedPreferences?): ZenzConfig {
+                if (prefs == null) return ZenzConfig()
+                return ZenzConfig(
+                    modelPath = prefs.getString(PREF_KEY_ZENZ_MODEL_PATH, "") ?: "",
+                    threads = parsePositiveInt(prefs.getString(PREF_KEY_ZENZ_THREADS, "4"), 4),
+                    ctxSize = parsePositiveInt(prefs.getString(PREF_KEY_ZENZ_CTX_SIZE, "512"), 512),
+                    maxTokens = parsePositiveInt(prefs.getString(PREF_KEY_ZENZ_MAX_TOKENS, "16"), 16),
+                    maxCandidates = parsePositiveInt(prefs.getString(PREF_KEY_ZENZ_MAX_CANDIDATES, "3"), 3),
+                    gpuLayers = parseIntSafely(prefs.getString(PREF_KEY_ZENZ_GPU_LAYERS, "0"), 0).coerceAtLeast(0),
+                    temperature = parseFloatSafely(prefs.getString(PREF_KEY_ZENZ_TEMPERATURE, "0.0"), 0.0f).coerceAtLeast(0.0f),
+                    topP = parseFloatSafely(prefs.getString(PREF_KEY_ZENZ_TOP_P, "0.90"), 0.90f),
+                    topK = parseIntSafely(prefs.getString(PREF_KEY_ZENZ_TOP_K, "50"), 50),
+                    useContext = prefs.getBoolean(PREF_KEY_ZENZ_USE_CONTEXT, false)
+                )
+            }
+
+            private fun parsePositiveInt(value: String?, defaultVal: Int): Int =
+                parseIntSafely(value, defaultVal).takeIf { it > 0 } ?: defaultVal
+
+            private fun parseIntSafely(value: String?, defaultVal: Int): Int =
+                value?.toIntOrNull() ?: defaultVal
+
+            private fun parseFloatSafely(value: String?, defaultVal: Float): Float =
+                value?.toFloatOrNull() ?: defaultVal
         }
     }
 }

@@ -98,7 +98,7 @@ class SymbolKeyboardView @JvmOverloads constructor(
                     false
                 }
                 setOnClickListener { v ->
-                    (v.tag as? KeyConfig)?.let { onKeyActionListener?.onKey(it) }
+                    (v.tag as? KeyConfig)?.let { onKeyAction?.invoke(it) }
                 }
             }
             addView(button, lp)

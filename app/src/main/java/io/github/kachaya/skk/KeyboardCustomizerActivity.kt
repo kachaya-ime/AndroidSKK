@@ -51,6 +51,15 @@ class KeyboardCustomizerActivity : AppCompatActivity() {
 
     private val usedChars = mutableSetOf<String>()
 
+    /**
+     * キーボードカスタマイザーの編集対象レイアウトモード。
+     */
+    enum class EditMode {
+        NORMAL,
+        SHIFT,
+        SYMBOL
+    }
+
     private var editMode = EditMode.NORMAL
 
     private val layoutBuffers = mutableMapOf<EditMode, String?>()

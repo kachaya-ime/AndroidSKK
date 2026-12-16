@@ -157,13 +157,10 @@ class DictionaryImportActivity : AppCompatActivity() {
             var importedCount = 0
             var errorException: Exception? = null
 
-            val listener = object : ImportProgressListener {
-                override fun onProgress(count: Int, currentKey: String) {
-                    mainHandler.post { progressText.text = "$count 件処理済み ($currentKey)" }
-                }
-
-                override fun isCancelled(): Boolean = cancelled.get()
+            val onProgress: (Int, String) -> Unit = { count, currentKey ->
+                mainHandler.post { progressText.text = "$count 件処理済み ($currentKey)" }
             }
+            val isCancelled: () -> Boolean = { cancelled.get() }
 
             try {
                 val dict = dictionary
@@ -171,7 +168,7 @@ class DictionaryImportActivity : AppCompatActivity() {
                     if (encodingMode == 0) {
                         try {
                             contentResolver.openInputStream(uri)?.use { stream ->
-                                importedCount = dict.importSkkDictionary(stream, "UTF-8", listener)
+                                importedCount = dict.importSkkDictionary(stream, "UTF-8", isCancelled, onProgress)
                             }
                         } catch (_: CharacterCodingException) {
                             if (!cancelled.get()) {
@@ -179,14 +176,14 @@ class DictionaryImportActivity : AppCompatActivity() {
                                     progressText.text = "文字コードを EUC-JP に切り替えて再実行中..."
                                 }
                                 contentResolver.openInputStream(uri)?.use { stream ->
-                                    importedCount = dict.importSkkDictionary(stream, "EUC-JP", listener)
+                                    importedCount = dict.importSkkDictionary(stream, "EUC-JP", isCancelled, onProgress)
                                 }
                             }
                         }
                     } else {
                         val targetCharset = if (encodingMode == 1) "EUC-JP" else "UTF-8"
                         contentResolver.openInputStream(uri)?.use { stream ->
-                            importedCount = dict.importSkkDictionary(stream, targetCharset, listener)
+                            importedCount = dict.importSkkDictionary(stream, targetCharset, isCancelled, onProgress)
                         }
                     }
                 }

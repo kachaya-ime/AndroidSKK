@@ -386,6 +386,14 @@ class Dictionary(context: Context) {
     fun getMainDictCandidates(key: String): Array<String>? = getCandidatesFromDb(key, mainDictDb)
 
     /**
+     * ユーザー辞書の 1 つのエントリを構造化した内部データモデルです。
+     */
+    private class DictionaryEntry(
+        val candidates: MutableList<String>,
+        val okuriBlocks: MutableList<MutableList<String>>
+    )
+
+    /**
      * ユーザー辞書から指定された見出し語に対応するエントリを読み込み、構造化します。
      */
     private fun getUserDictEntry(key: String): DictionaryEntry? {
@@ -440,7 +448,8 @@ class Dictionary(context: Context) {
      *
      * @param inputStream インポート元の InputStream
      * @param charsetName 文字コード名 ("UTF-8", "EUC-JP" など)
-     * @param listener 進捗リスナー
+     * @param isCancelled 処理中断判定用ラムダ（trueを返すと中断）
+     * @param onProgress 進捗通知用ラムダ（処理件数, 現在の読み）
      * @return インポートされたエントリ数
      * @throws IOException 読み込みまたはデコードエラーが発生した場合
      */
@@ -448,7 +457,8 @@ class Dictionary(context: Context) {
     fun importSkkDictionary(
         inputStream: InputStream,
         charsetName: String,
-        listener: ImportProgressListener?
+        isCancelled: () -> Boolean = { false },
+        onProgress: ((count: Int, currentKey: String) -> Unit)? = null
     ): Int {
         val db = importedDictDb ?: return 0
         if (!db.isOpen) return 0
@@ -466,7 +476,7 @@ class Dictionary(context: Context) {
         try {
             while (true) {
                 var line = br.readLine() ?: break
-                if (listener?.isCancelled() == true) break
+                if (isCancelled()) break
 
                 if (line.startsWith(";;") || line.isBlank()) continue
 
@@ -489,7 +499,7 @@ class Dictionary(context: Context) {
                     db.endTransaction()
                     db.beginTransaction()
                     batch = 0
-                    listener?.onProgress(count, key)
+                    onProgress?.invoke(count, key)
                 }
             }
             db.setTransactionSuccessful()

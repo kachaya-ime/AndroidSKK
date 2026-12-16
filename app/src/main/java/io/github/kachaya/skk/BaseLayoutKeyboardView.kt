@@ -157,7 +157,7 @@ abstract class BaseLayoutKeyboardView : KeyboardView {
                         false
                     }
                     button.setOnClickListener { v ->
-                        (v.tag as? KeyConfig)?.let { onKeyActionListener?.onKey(it) }
+                        (v.tag as? KeyConfig)?.let { onKeyAction?.invoke(it) }
                     }
                 }
                 row.addView(button, LayoutParams(0, LayoutParams.MATCH_PARENT, config.weight))
@@ -196,12 +196,12 @@ abstract class BaseLayoutKeyboardView : KeyboardView {
                     repeatRunnable?.let { repeatHandler.removeCallbacks(it) }
                     val runnable = object : Runnable {
                         override fun run() {
-                            onKeyActionListener?.onKey(config)
+                            onKeyAction?.invoke(config)
                             repeatHandler.postDelayed(this, 50)
                         }
                     }
                     repeatRunnable = runnable
-                    onKeyActionListener?.onKey(config)
+                    onKeyAction?.invoke(config)
                     repeatHandler.postDelayed(runnable, 500)
                     v.isPressed = true
                     true

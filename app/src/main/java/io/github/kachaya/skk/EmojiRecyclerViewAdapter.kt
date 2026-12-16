@@ -16,15 +16,15 @@ import kotlin.math.min
  */
 class EmojiRecyclerViewAdapter(
     private val context: Context
-) : RecyclerView.Adapter<EmojiViewHolder>() {
+) : RecyclerView.Adapter<EmojiRecyclerViewAdapter.ViewHolder>() {
 
-    fun interface OnEmojiClickListener {
-        fun onEmojiClick(item: EmojiItem)
+    class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        val button: Button = itemView as Button
     }
 
     private var items: List<EmojiItem> = emptyList()
 
-    var onEmojiClickListener: OnEmojiClickListener? = null
+    var onEmojiClick: ((EmojiItem) -> Unit)? = null
 
     var rowHeight: Int = 0
         @SuppressLint("NotifyDataSetChanged")
@@ -52,7 +52,7 @@ class EmojiRecyclerViewAdapter(
         diffResult.dispatchUpdatesTo(this)
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): EmojiViewHolder {
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val marginPx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
             2f,
@@ -84,15 +84,15 @@ class EmojiRecyclerViewAdapter(
             }
         }
 
-        return EmojiViewHolder(button)
+        return ViewHolder(button)
     }
 
-    override fun onBindViewHolder(holder: EmojiViewHolder, position: Int) {
+    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val item = items[position]
         holder.button.text = item.emoji
         holder.button.tag = item
         holder.button.setOnClickListener { v ->
-            (v.tag as? EmojiItem)?.let { onEmojiClickListener?.onEmojiClick(it) }
+            (v.tag as? EmojiItem)?.let { onEmojiClick?.invoke(it) }
         }
     }
 

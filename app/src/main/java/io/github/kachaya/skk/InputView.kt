@@ -345,35 +345,31 @@ class InputView(
             currentKeyboardView = when (keyboardType) {
                 PrefKeys.KEYBOARD_TYPE_TABLET -> TabletKeyboardView(context).apply {
                     rowHeight = adjustedButtonHeight
-                    onKeyActionListener = OnKeyActionListener(::onClickKey)
                 }
                 PrefKeys.KEYBOARD_TYPE_QWERTY -> QwertyKeyboardView(context).apply {
                     rowHeight = adjustedButtonHeight
-                    onKeyActionListener = OnKeyActionListener(::onClickKey)
                 }
                 PrefKeys.KEYBOARD_TYPE_STROKE -> {
                     val baseSize = min(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
                     height = (baseSize * strokeWidthScale).toInt() / 2
                     StrokeKeyboardView(context).apply {
-                        onKeyActionListener = OnKeyActionListener(::onClickKey)
                         inputService?.let { service ->
-                            onHelpListener = StrokeKeyboardView.OnHelpListener { service.showStrokeHelp() }
+                            onHelpTriggered = { service.showStrokeHelp() }
                         }
                     }
                 }
                 "emoji" -> {
                     height = adjustedButtonHeight * 5
                     EmojiKeyboardView(context).apply {
-                        onKeyActionListener = OnKeyActionListener(::onClickKey)
                         rowHeight = adjustedCandidateHeight.takeIf { it > 0 } ?: adjustedButtonHeight
                     }
                 }
                 else -> {
                     height = adjustedButtonHeight
-                    SymbolKeyboardView(context).apply {
-                        onKeyActionListener = OnKeyActionListener(::onClickKey)
-                    }
+                    SymbolKeyboardView(context)
                 }
+            }.apply {
+                onKeyAction = ::onClickKey
             }
         }
 
@@ -409,8 +405,8 @@ class InputView(
     fun showEmojiPicker() {
         keyboardLayout.removeAllViews()
         val ev = EmojiKeyboardView(context).apply {
-            onKeyActionListener = OnKeyActionListener(::onClickKey)
-            onCloseListener = EmojiKeyboardView.OnCloseListener(::hideEmojiPicker)
+            onKeyAction = ::onClickKey
+            onClose = ::hideEmojiPicker
             rowHeight = adjustedCandidateHeight.takeIf { it > 0 } ?: adjustedButtonHeight
         }
         currentKeyboardView = ev
