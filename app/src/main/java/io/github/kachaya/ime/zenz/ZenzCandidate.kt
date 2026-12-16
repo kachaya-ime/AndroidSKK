@@ -42,8 +42,7 @@ class ZenzCandidate(
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
-        if (other == null || javaClass != other.javaClass) return false
-        other as ZenzCandidate
+        if (other !is ZenzCandidate) return false
         return reading == other.reading &&
             surface == other.surface &&
             alignments == other.alignments
@@ -56,9 +55,8 @@ class ZenzCandidate(
         return result
     }
 
-    override fun toString(): String {
-        return "ZenzCandidate{reading='$reading', surface='$surface', alignments=$alignments}"
-    }
+    override fun toString(): String =
+        "ZenzCandidate{reading='$reading', surface='$surface', alignments=$alignments}"
 
     companion object {
         /**
@@ -68,34 +66,28 @@ class ZenzCandidate(
          * @param surface 変換後の表記文字列
          * @return 自動アライメントが解析・設定された ZenzCandidate オブジェクト
          */
-        @JvmStatic
-        fun create(reading: String, surface: String): ZenzCandidate {
-            return ZenzCandidate(reading, surface)
-        }
+        fun create(reading: String, surface: String): ZenzCandidate =
+            ZenzCandidate(reading, surface)
 
         // --- 内部アライメント自動抽出ロジック ---
 
         /**
          * 入力された読みと表記から自動アライメントを解析・抽出します。
          */
-        @JvmStatic
         fun alignReadingAndSurface(reading: String?, surface: String?): List<AlignmentPair> {
-            val alignments = ArrayList<AlignmentPair>()
             if (reading.isNullOrEmpty() || surface.isNullOrEmpty()) {
-                return alignments
+                return emptyList()
             }
 
+            val alignments = mutableListOf<AlignmentPair>()
             val normReading = toWideKatakana(reading)
             val segments = segmentSurface(surface)
 
             var readingIdx = 0
             val nReading = normReading.length
 
-            for (i in segments.indices) {
-                val seg = segments[i]
-                val isKanji = isKanjiBlock(seg)
-
-                if (!isKanji) {
+            for ((i, seg) in segments.withIndex()) {
+                if (!isKanjiBlock(seg)) {
                     val normSeg = toWideKatakana(seg)
                     val matchPos = normReading.indexOf(normSeg, readingIdx)
 
@@ -115,18 +107,11 @@ class ZenzCandidate(
                         }
                     }
                 } else {
-                    val nextAnchor = if (i + 1 < segments.size) {
-                        toWideKatakana(segments[i + 1])
+                    val nextAnchor = segments.getOrNull(i + 1)?.let(::toWideKatakana)
+                    val endIdx = if (!nextAnchor.isNullOrEmpty()) {
+                        normReading.indexOf(nextAnchor, readingIdx + 1).takeIf { it != -1 } ?: nReading
                     } else {
-                        null
-                    }
-
-                    var endIdx = nReading
-                    if (!nextAnchor.isNullOrEmpty()) {
-                        val anchorPos = normReading.indexOf(nextAnchor, readingIdx + 1)
-                        if (anchorPos != -1) {
-                            endIdx = anchorPos
-                        }
+                        nReading
                     }
 
                     if (readingIdx < endIdx) {
@@ -140,18 +125,16 @@ class ZenzCandidate(
             }
 
             if (readingIdx < reading.length && alignments.isNotEmpty()) {
-                val last = alignments[alignments.size - 1]
+                val (lastReading, lastSurface) = alignments.last()
                 val extraReading = reading.substring(readingIdx)
-                alignments[alignments.size - 1] = AlignmentPair(last.reading + extraReading, last.surface)
+                alignments[alignments.lastIndex] = AlignmentPair(lastReading + extraReading, lastSurface)
             }
 
             return alignments
         }
 
         private fun isKanjiBlock(str: String?): Boolean {
-            if (str.isNullOrEmpty()) {
-                return false
-            }
+            if (str.isNullOrEmpty()) return false
             val codePoint = str.codePointAt(0)
             return Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.HAN ||
                 codePoint in 0x4E00..0x9FFF ||
@@ -160,11 +143,9 @@ class ZenzCandidate(
         }
 
         private fun segmentSurface(surface: String?): List<String> {
-            val segments = ArrayList<String>()
-            if (surface.isNullOrEmpty()) {
-                return segments
-            }
+            if (surface.isNullOrEmpty()) return emptyList()
 
+            val segments = mutableListOf<String>()
             val sb = StringBuilder()
             var currentIsKanji = isKanjiBlock(surface[0].toString())
 
@@ -175,7 +156,7 @@ class ZenzCandidate(
                 } else {
                     if (sb.isNotEmpty()) {
                         segments.add(sb.toString())
-                        sb.setLength(0)
+                        sb.clear()
                     }
                     sb.append(c)
                     currentIsKanji = isK
@@ -187,16 +168,10 @@ class ZenzCandidate(
             return segments
         }
 
-        private fun toWideKatakana(input: String): String {
-            val sb = StringBuilder(input.length)
+        private fun toWideKatakana(input: String): String = buildString(input.length) {
             for (c in input) {
-                if (c in 'ぁ'..'ゖ') {
-                    sb.append((c.code + 0x60).toChar())
-                } else {
-                    sb.append(c)
-                }
+                append(if (c in 'ぁ'..'ゖ') (c.code + 0x60).toChar() else c)
             }
-            return sb.toString()
         }
     }
 }

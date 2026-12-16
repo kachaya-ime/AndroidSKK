@@ -36,18 +36,18 @@ class SKKEngine(
     /** 各種リソースアクセスのためのコンテキスト。 */
     val context: Context?,
     /** 使用する辞書管理インスタンス。 */
-    private val mDictionary: Dictionary?
+    private val dictionary: Dictionary?
 ) {
 
     /** 親となる入力サービスへの参照。 */
-    private val mService: InputService? = context as? InputService
+    private val service: InputService? = context as? InputService
 
     /** ローマ字かな変換エンジン。 */
     val converter: RomajiConverter = RomajiConverter(this)
 
     /** Zenz AI かな漢字変換エンジン。 */
-    private var mZenzEngine: ZenzEngine? = null
-    private val mMainHandler = Handler(Looper.getMainLooper())
+    private var zenzEngine: ZenzEngine? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     /**
      * 漢字変換または Abbrev 変換の「見出し語（Headword）」バッファ。
@@ -56,13 +56,13 @@ class SKKEngine(
     val headword: StringBuilder = StringBuilder()
 
     /** 見出し語バッファ（headword）内でのカーソルインデックス（0 ～ headword.length）。 */
-    private var mHeadwordCursor: Int = 0
+    private var headwordCursorPos: Int = 0
 
     /** ユーザーが明示的に見出し語内でカーソルを移動させたかどうかのフラグ。 */
-    private var mIsCursorMovedInHeadword: Boolean = false
+    private var isCursorMovedInHeadword: Boolean = false
 
     /** カーソル位置での変換開始時に、変換対象から外れた後続の見出し語文字列。 */
-    private var mRemainingHeadword: String? = null
+    private var remainingHeadword: String? = null
 
     /**
      * 単語登録プロセスのコンテキストを保持するスタック。
@@ -71,38 +71,38 @@ class SKKEngine(
     val registrationStack: Deque<RegistrationInfo> = ArrayDeque()
 
     /** ▽（見出し語入力中）の背景色。 */
-    private var mColorComposing: Int = 0
+    private var colorComposing: Int = 0
 
     /** ▼（変換中）の背景色。 */
-    private var mColorConverting: Int = 0
+    private var colorConverting: Int = 0
 
     /** 全角入力が優先される記号（。、など）のマッピングテーブル。 */
-    private val mFullWidthSeparatorMap: MutableMap<String, String> = HashMap()
+    private val fullWidthSeparatorMap: MutableMap<String, String> = mutableMapOf()
 
     /** 現在の入力モード。初期値は全角ひらがな。 */
-    var mode: SKKMode = SKKModeFullHiragana.INSTANCE
+    var mode: SKKMode = SKKModeFullHiragana
         private set
 
     /** 現在の入力状態。初期値は確定（Direct）モード。 */
-    var state: SKKState = SKKStateDirect.INSTANCE
+    var state: SKKState = SKKStateDirect
         private set
 
     /** 現在ユーザーに提示されている変換候補のリスト。 */
-    private var mCandidateList: MutableList<Candidate> = mutableListOf()
+    private var _candidateList: MutableList<Candidate> = mutableListOf()
 
     /** 現在の候補リストを取得します。 */
     val candidateList: List<Candidate>
-        get() = mCandidateList
+        get() = _candidateList
 
     /** 候補リスト内で現在選択されている項目のインデックス。 */
-    private var mCurrentCandidateIndex: Int = 0
+    private var currentCandidateIndex: Int = 0
 
     /** 現在提示されている補完のリスト。 */
     var suggestionList: List<String> = emptyList()
         private set
 
     /** 補完リスト内で現在選択されている項目のインデックス。 */
-    private var mCurrentSuggestionIndex: Int = 0
+    private var currentSuggestionIndex: Int = 0
 
     /** 現在入力中の送り仮名。確定したかなのみが格納されます。 */
     var okurigana: String? = null
@@ -111,47 +111,128 @@ class SKKEngine(
      * 送り仮名の先頭となるアルファベットの子音（送り子音）。
      * 辞書検索（送りありエントリの特定）に必須の情報です。
      */
-    private var mOkuriConsonant: String? = null
+    private var okuriConsonant: String? = null
 
     /** 状態表示（▼▽）の目印を表示するかどうか。 */
-    private var mDisplayState: Boolean = true
+    private var displayState: Boolean = true
 
     /** 半角カタカナを使用するかどうか。 */
-    private var mUseJisx0201Kana: Boolean = false
+    private var isJisx0201KanaEnabled: Boolean = false
 
     /** 設定により ユーザー辞書への学習機能を有効にするかどうか。 */
-    private var mEnableLearning: Boolean = true
+    private var enableLearning: Boolean = true
 
     /** 候補選択が最後に達したときに辞書登録するかどうか。 */
-    private var mRegisterOnLastCandidate: Boolean = true
+    private var registerOnLastCandidate: Boolean = true
 
     /** 候補表示時の注釈（アノテーション）表示フラグ。 */
-    private var mShowAnnotation: Boolean = true
+    private var showAnnotation: Boolean = true
 
     /** 直近の正常な確定情報（再変換用）。 */
-    private var mLastConversion: ConversionInfo? = null
+    private var lastConversion: ConversionInfo? = null
 
     /** ショートカットキーの割り当てマップ。 */
-    private var mShortcutMap: Map<Int, ShortcutAction>? = null
+    private var shortcutMap: Map<Int, ShortcutAction>? = null
 
     /** 後から変換（Ctrl-L / Ctrl-R）で抽出され、エディタから削除された元の文字列。キャンセル時に復元するために使用されます。 */
-    private var mPostConversionOriginalText: String? = null
+    private var postConversionOriginalText: String? = null
 
     /** 後から変換がカーソル後であったかどうか（trueの場合はカーソル後、falseの場合はカーソル前）。 */
-    private var mPostConversionIsAfterCursor: Boolean = false
+    private var postConversionIsAfterCursor: Boolean = false
+
+    /**
+     * 漢字変換、Abbrev 変換、または単語登録バッファのいずれかに未確定の内容があるか判定します。
+     */
+    val isComposing: Boolean
+        get() = registrationStack.isNotEmpty() || converter.composing.isNotEmpty() || headword.isNotEmpty()
+
+    /**
+     * 単語登録バッファスタックが空かどうかを判定します。
+     */
+    val isRegistrationStackEmpty: Boolean
+        get() = registrationStack.isEmpty()
+
+    /**
+     * 見出し語のカーソル位置（0 から headword.length まで）。
+     */
+    var headwordCursor: Int
+        get() = if (!isCursorMovedInHeadword) headword.length else headwordCursorPos.coerceIn(0, headword.length)
+        set(value) {
+            headwordCursorPos = value.coerceIn(0, headword.length)
+            isCursorMovedInHeadword = true
+            updateUI()
+        }
+
+    /**
+     * 現在選択中の候補インデックス。
+     * 設定時は UI および Composing Text を更新します。
+     */
+    var candidateIndex: Int
+        get() = when {
+            state.isConverting && _candidateList.isNotEmpty() -> currentCandidateIndex
+            suggestionList.isNotEmpty() -> currentSuggestionIndex
+            else -> 0
+        }
+        set(index) {
+            if (state.isConverting && _candidateList.isNotEmpty()) {
+                if (index in _candidateList.indices) {
+                    currentCandidateIndex = index
+                    service?.requestChooseCandidate(currentCandidateIndex)
+                    updateFloatingCandidates()
+                    updateComposingText()
+                }
+            } else if (suggestionList.isNotEmpty()) {
+                if (index in suggestionList.indices) {
+                    currentSuggestionIndex = index
+                    service?.requestChooseCandidate(currentSuggestionIndex)
+                    updateFloatingCandidates()
+                    updateComposingText()
+                }
+            }
+        }
+
+    /**
+     * 現在選択中の候補文字列（送り込み）。
+     */
+    val currentCandidate: String
+        get() {
+            if (_candidateList.isEmpty()) {
+                return headword.toString()
+            }
+            val candidate = _candidateList[currentCandidateIndex].candidate
+            return okurigana?.let { candidate + it } ?: candidate
+        }
+
+    /**
+     * 現在選択されている補完候補。
+     */
+    val currentSuggestion: String?
+        get() = suggestionList.getOrNull(currentSuggestionIndex)
+
+    /**
+     * 現在の状態またはモードに応じたアイコンの種類。
+     */
+    val currentIcon: SKKIcon
+        get() = state.icon.takeIf { it != SKKIcon.NONE } ?: mode.icon
+
+    /**
+     * 現在の状態またはモードに応じたツールチップテキスト。
+     */
+    val currentTooltip: String?
+        get() = state.text ?: mode.text
 
     init {
-        mFullWidthSeparatorMap["."] = "。"
+        fullWidthSeparatorMap["."] = "。"
         RomajiConverter.setSeparator(".", "。")
-        mFullWidthSeparatorMap[","] = "、"
+        fullWidthSeparatorMap[","] = "、"
         RomajiConverter.setSeparator(",", "、")
         if (context != null) {
-            mZenzEngine = ZenzEngine(context)
+            zenzEngine = ZenzEngine(context)
             readPrefs()
             updateColors()
         } else {
-            mColorComposing = 0
-            mColorConverting = 0
+            colorComposing = 0
+            colorConverting = 0
         }
     }
 
@@ -160,18 +241,12 @@ class SKKEngine(
      * エディタから削除された元の文字列を復元します。
      */
     fun restorePostConversion() {
-        val originalText = mPostConversionOriginalText
-        if (originalText != null) {
-            val ic = mService?.currentInputConnection
-            if (ic != null) {
-                if (mPostConversionIsAfterCursor) {
-                    ic.commitText(originalText, 0)
-                } else {
-                    ic.commitText(originalText, 1)
-                }
-            }
-            mPostConversionOriginalText = null
-        }
+        val originalText = postConversionOriginalText ?: return
+        service?.currentInputConnection?.commitText(
+            originalText,
+            if (postConversionIsAfterCursor) 0 else 1
+        )
+        postConversionOriginalText = null
     }
 
     /**
@@ -180,8 +255,8 @@ class SKKEngine(
     fun updateColors() {
         val ctx = context ?: return
         val res = ctx.resources
-        mColorComposing = res.getColor(R.color.composing_composing, ctx.theme)
-        mColorConverting = res.getColor(R.color.composing_converting, ctx.theme)
+        colorComposing = res.getColor(R.color.composing_composing, ctx.theme)
+        colorConverting = res.getColor(R.color.composing_converting, ctx.theme)
     }
 
     /**
@@ -209,42 +284,30 @@ class SKKEngine(
         // 句読点の設定を直接マップに反映
         val useKutenJp = prefs.getBoolean("use_kuten_jp", true)
         val kuten = if (useKutenJp) "。" else "．"
-        mFullWidthSeparatorMap["."] = kuten
+        fullWidthSeparatorMap["."] = kuten
         RomajiConverter.setSeparator(".", kuten)
 
         val useToutenJp = prefs.getBoolean("use_touten_jp", true)
         val touten = if (useToutenJp) "、" else "，"
-        mFullWidthSeparatorMap[","] = touten
+        fullWidthSeparatorMap[","] = touten
         RomajiConverter.setSeparator(",", touten)
 
         // 各種フラグの更新
-        mDisplayState = prefs.getBoolean("display_state", true)
-        mUseJisx0201Kana = prefs.getBoolean("use_jisx0201_kana", false)
-        mEnableLearning = prefs.getBoolean("enable_learning", true)
-        mRegisterOnLastCandidate = prefs.getBoolean("register_on_last_candidate", true)
-        mShowAnnotation = prefs.getBoolean("show_annotation", true)
+        displayState = prefs.getBoolean("display_state", true)
+        isJisx0201KanaEnabled = prefs.getBoolean("use_jisx0201_kana", false)
+        enableLearning = prefs.getBoolean("enable_learning", true)
+        registerOnLastCandidate = prefs.getBoolean("register_on_last_candidate", true)
+        showAnnotation = prefs.getBoolean("show_annotation", true)
 
-        mShortcutMap = KeyShortcutManager.loadMappings(prefs)
+        shortcutMap = KeyShortcutManager.loadMappings(prefs)
 
-        mZenzEngine?.reloadPreferences(prefs)
+        zenzEngine?.reloadPreferences(prefs)
 
         logI("readPrefs: useKutenJp =$useKutenJp")
         logI("readPrefs: useToutenJp =$useToutenJp")
-        logI("readPrefs: useJisx0201Kana =$mUseJisx0201Kana")
-        logI("readPrefs: enableLearning =$mEnableLearning")
-        logI("readPrefs: displayState =$mDisplayState")
-    }
-
-    /**
-     * 漢字変換、Abbrev 変換、または単語登録バッファのいずれかに未確定の内容があるか判定します。
-     *
-     * @return SKK 独自の入力バッファに編集中の内容がある場合は true
-     */
-    fun isComposing(): Boolean {
-        val hasRegistration = registrationStack.isNotEmpty()
-        val hasConverterComposing = converter.hasComposing()
-        val hasHeadword = headword.isNotEmpty()
-        return hasRegistration || hasConverterComposing || hasHeadword
+        logI("readPrefs: useJisx0201Kana =$isJisx0201KanaEnabled")
+        logI("readPrefs: enableLearning =$enableLearning")
+        logI("readPrefs: displayState =$displayState")
     }
 
     /**
@@ -252,7 +315,7 @@ class SKKEngine(
      *
      * @return 移動可能な状態（バッファが空）なら true
      */
-    fun canMoveCursor(): Boolean = !isComposing()
+    fun canMoveCursor(): Boolean = !isComposing
 
     /**
      * 現在の入力モードに基づいて、システムへのキーイベント波及を無視すべきか判定します。
@@ -274,8 +337,7 @@ class SKKEngine(
      * @param code 入力された Unicode コードポイント
      */
     fun processKey(code: Int) {
-        val consumed = state.processKey(this, code)
-        if (!consumed) {
+        if (!state.processKey(this, code)) {
             mode.processKey(this, code)
         }
         updateComposingText()
@@ -291,26 +353,18 @@ class SKKEngine(
      * @param isShift Shift修飾キーが付加されているか
      * @return イベントを消費した場合は true
      */
-    @JvmOverloads
     fun processShortcutKey(keyCode: Int, isShift: Boolean = false): Boolean {
-        var key = keyCode
-        if (isShift) {
-            key = key or KeyShortcutManager.SHIFT_MASK
-        } else if (KeyShortcutManager.isSystemReserved(keyCode)) {
-            return false
+        val key = if (isShift) {
+            keyCode or KeyShortcutManager.SHIFT_MASK
+        } else {
+            if (KeyShortcutManager.isSystemReserved(keyCode)) return false
+            keyCode
         }
-        var action = mShortcutMap?.get(key)
-        if (action == null) {
-            action = KeyShortcutManager.getDefaultMappings()[key]
-        }
+        val action = shortcutMap?.get(key) ?: KeyShortcutManager.getDefaultMappings()[key]
         if (action == null || action == ShortcutAction.NONE) {
             return false
         }
-        if (state.processShortcutAction(this, action)) {
-            updateComposingText()
-            return true
-        }
-        if (mode.processShortcutAction(this, action)) {
+        if (state.processShortcutAction(this, action) || mode.processShortcutAction(this, action)) {
             updateComposingText()
             return true
         }
@@ -351,14 +405,14 @@ class SKKEngine(
      * @param keyCode KeyEvent で定義されているキーコード
      */
     fun sendDownUpKeyEvents(keyCode: Int) {
-        mService?.sendDownUpKeyEvents(keyCode)
+        service?.sendDownUpKeyEvents(keyCode)
     }
 
     /**
      * Shift+Enter キーイベントをエディタに送信します（チャットアプリ等での送信なし改行用）。
      */
     fun sendShiftEnter() {
-        val ic = mService?.currentInputConnection ?: return
+        val ic = service?.currentInputConnection ?: return
         val now = SystemClock.uptimeMillis()
         val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0, KeyEvent.META_SHIFT_ON)
         val up = KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0, KeyEvent.META_SHIFT_ON)
@@ -375,9 +429,8 @@ class SKKEngine(
         converter.processKey(code)
     }
 
-    fun processRomajiExtension(text: String, isUpper: Boolean): Boolean {
-        return state.processRomajiExtension(this, text, isUpper)
-    }
+    fun processRomajiExtension(text: String, isUpper: Boolean): Boolean =
+        state.processRomajiExtension(this, text, isUpper)
 
     /**
      * ローマ字かな変換エンジンから確定テキスト（または記号）を受け取り、処理します。
@@ -390,22 +443,21 @@ class SKKEngine(
      * @param isUpper シフトキーが押されていたかどうか
      */
     fun commitRomajiText(text: String?, initial: Char, isUpper: Boolean) {
-        if (mode == SKKModeHalfLatin.INSTANCE || mode == SKKModeFullLatin.INSTANCE) {
-            val committedText = if (text != null) mFullWidthSeparatorMap[text] ?: text else ""
+        if (mode == SKKModeHalfLatin || mode == SKKModeFullLatin) {
+            val committedText = text?.let { fullWidthSeparatorMap[it] ?: it }.orEmpty()
             state.processText(this, committedText, initial, isUpper)
             return
         }
 
         if (text != null) {
             // 状態（State）側での特殊キー処理（q, l, /, >, . 等）を優先
-            val handledByState = processRomajiExtension(text, isUpper)
-            if (handledByState) {
+            if (processRomajiExtension(text, isUpper)) {
                 return
             }
         }
 
         // 句読点変換の適用 (Mapにない場合は元のtextをそのまま使用)
-        val committedText = if (text != null) mFullWidthSeparatorMap[text] ?: text else ""
+        val committedText = text?.let { fullWidthSeparatorMap[it] ?: it }.orEmpty()
         state.processText(this, committedText, initial, isUpper)
     }
 
@@ -424,9 +476,9 @@ class SKKEngine(
         converter.flush()
         state.finish(this)
         // 状態を強制的に確定モードへ戻し、バッファをリセットする
-        changeState(SKKStateDirect.INSTANCE)
-        if (mode != SKKModeFullHiragana.INSTANCE) {
-            changeMode(SKKModeFullHiragana.INSTANCE, false)
+        changeState(SKKStateDirect)
+        if (mode != SKKModeFullHiragana) {
+            changeMode(SKKModeFullHiragana, false)
         }
         updateComposingText()
     }
@@ -485,7 +537,7 @@ class SKKEngine(
         }
 
         // 3. 一時的な状態（▽モード等）が空になった場合の自動差し戻し判定
-        if (!currentState.isTransient()) {
+        if (!currentState.isTransient) {
             return false
         }
         currentState.afterBackspace(this)
@@ -500,13 +552,9 @@ class SKKEngine(
      * @return 何らかのキャンセル処理が実行された場合は true
      */
     fun handleCancel(): Boolean {
-        var result = false
-        if (converter.reset()) {
-            result = true
-        }
-        if (state.handleCancel(this)) {
-            result = true
-        }
+        val converterReset = converter.reset()
+        val stateCancelled = state.handleCancel(this)
+        val result = converterReset || stateCancelled
         if (result) {
             updateComposingText()
         }
@@ -518,7 +566,7 @@ class SKKEngine(
      */
     fun toASCIIMode() {
         converter.flush()
-        changeMode(SKKModeHalfLatin.INSTANCE, true)
+        changeMode(SKKModeHalfLatin, true)
         updateComposingText()
     }
 
@@ -535,13 +583,13 @@ class SKKEngine(
      * 英語モード（半角英数）と日本語モード（ひらがな）を交互に切り替えます。
      */
     fun toggleEnglishJapanese() {
-        if (mode == SKKModeHalfLatin.INSTANCE || mode == SKKModeFullLatin.INSTANCE) {
+        if (mode == SKKModeHalfLatin || mode == SKKModeFullLatin) {
             handleKanaKey()
         } else {
             converter.flush()
             state.finish(this)
-            changeState(SKKStateDirect.INSTANCE)
-            changeMode(SKKModeHalfLatin.INSTANCE, true)
+            changeState(SKKStateDirect)
+            changeMode(SKKModeHalfLatin, true)
             updateComposingText()
         }
     }
@@ -552,19 +600,11 @@ class SKKEngine(
      * @return 処理が行われた場合は true
      */
     fun handleKillLine(): Boolean {
-        val ic = mService?.currentInputConnection ?: return false
+        val ic = service?.currentInputConnection ?: return false
         val textAfter = ic.getTextAfterCursor(2000, 0)
-        if (textAfter.isNullOrEmpty()) {
-            return false
-        }
-        var newlineIdx = -1
-        for (i in 0 until textAfter.length) {
-            val c = textAfter[i]
-            if (c == '\n' || c == '\r') {
-                newlineIdx = i
-                break
-            }
-        }
+        if (textAfter.isNullOrEmpty()) return false
+
+        val newlineIdx = textAfter.indexOfFirst { it == '\n' || it == '\r' }
         val len = when {
             newlineIdx == 0 -> 1
             newlineIdx > 0 -> newlineIdx
@@ -579,19 +619,11 @@ class SKKEngine(
      * @return 処理が行われた場合は true
      */
     fun handleKillLineBackward(): Boolean {
-        val ic = mService?.currentInputConnection ?: return false
+        val ic = service?.currentInputConnection ?: return false
         val textBefore = ic.getTextBeforeCursor(2000, 0)
-        if (textBefore.isNullOrEmpty()) {
-            return false
-        }
-        var newlineIdx = -1
-        for (i in textBefore.length - 1 downTo 0) {
-            val c = textBefore[i]
-            if (c == '\n' || c == '\r') {
-                newlineIdx = i
-                break
-            }
-        }
+        if (textBefore.isNullOrEmpty()) return false
+
+        val newlineIdx = textBefore.indexOfLast { it == '\n' || it == '\r' }
         val len = when {
             newlineIdx == textBefore.length - 1 -> 1
             newlineIdx >= 0 -> textBefore.length - 1 - newlineIdx
@@ -606,36 +638,28 @@ class SKKEngine(
      * @return 処理が行われた場合は true
      */
     fun handleKillWordBackward(): Boolean {
-        val ic = mService?.currentInputConnection ?: return false
+        val ic = service?.currentInputConnection ?: return false
         val textBefore = ic.getTextBeforeCursor(200, 0)
-        if (textBefore.isNullOrEmpty()) {
-            return false
-        }
+        if (textBefore.isNullOrEmpty()) return false
+
         val s = textBefore.toString()
         var i = s.length - 1
-        while (i >= 0 && Character.isWhitespace(s[i])) {
+        while (i >= 0 && s[i].isWhitespace()) {
             i--
         }
         if (i < 0) {
             return ic.deleteSurroundingText(s.length, 0)
         }
         val charType = getCharType(s[i])
-        while (i >= 0) {
-            val c = s[i]
-            if (Character.isWhitespace(c) || getCharType(c) != charType) {
-                break
-            }
+        while (i >= 0 && !s[i].isWhitespace() && getCharType(s[i]) == charType) {
             i--
         }
-        var len = s.length - 1 - i
-        if (len <= 0) {
-            len = 1
-        }
+        val len = (s.length - 1 - i).coerceAtLeast(1)
         return ic.deleteSurroundingText(len, 0)
     }
 
     private fun getCharType(c: Char): Int = when {
-        Character.isWhitespace(c) -> 0
+        c.isWhitespace() -> 0
         c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' -> 1
         c in '\u3040'..'\u309F' -> 2
         c in '\u30A0'..'\u30FF' -> 3
@@ -649,8 +673,9 @@ class SKKEngine(
     fun launchSettings() {
         val ctx = context ?: return
         try {
-            val intent = Intent(ctx, SettingsActivity::class.java)
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val intent = Intent(ctx, SettingsActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             ctx.startActivity(intent)
         } catch (e: Exception) {
             Log.e("SKKEngine", "Failed to launch SettingsActivity", e)
@@ -661,7 +686,7 @@ class SKKEngine(
      * 絵文字ピッカーを開きます。
      */
     fun openEmojiPicker() {
-        (context as? InputService)?.openEmojiPicker()
+        service?.openEmojiPicker()
     }
 
     /**
@@ -691,9 +716,11 @@ class SKKEngine(
         val regInfo = registrationStack.peekFirst()
         if (regInfo != null) {
             regInfo.entry.append(text)
-        } else if (mService != null) {
-            mService.commitText(text, newCursorPosition)
-            mPostConversionOriginalText = null
+        } else {
+            service?.let {
+                it.commitText(text, newCursorPosition)
+                postConversionOriginalText = null
+            }
         }
     }
 
@@ -705,26 +732,11 @@ class SKKEngine(
      */
     fun resetOnStartInput() {
         reset()
-        if (state.isTransient()) {
-            changeState(SKKStateDirect.INSTANCE)
+        if (state.isTransient) {
+            changeState(SKKStateDirect)
         }
-        mService?.requestUIUpdate()
+        service?.requestUIUpdate()
         updateComposingText()
-    }
-
-    /**
-     * 現在選択されている補完候補を取得します。
-     *
-     * @return 補完候補文字列、または null
-     */
-    fun getCurrentSuggestion(): String? {
-        if (suggestionList.isEmpty()) {
-            return null
-        }
-        if (mCurrentSuggestionIndex < 0 || mCurrentSuggestionIndex >= suggestionList.size) {
-            return null
-        }
-        return suggestionList[mCurrentSuggestionIndex]
     }
 
     /**
@@ -733,25 +745,17 @@ class SKKEngine(
      * @param isForward 次に進む（正順）なら true
      */
     fun chooseAdjacentSuggestion(isForward: Boolean) {
-        if (suggestionList.isEmpty()) {
-            return
-        }
-        var nextIndex = mCurrentSuggestionIndex
-        if (isForward) {
-            nextIndex++
-        } else {
-            nextIndex--
-        }
+        if (suggestionList.isEmpty()) return
 
         val listSize = suggestionList.size
-        if (nextIndex > listSize - 1) {
-            nextIndex = 0
-        } else if (nextIndex < 0) {
-            nextIndex = listSize - 1
+        val nextIndex = if (isForward) {
+            if (currentSuggestionIndex + 1 >= listSize) 0 else currentSuggestionIndex + 1
+        } else {
+            if (currentSuggestionIndex - 1 < 0) listSize - 1 else currentSuggestionIndex - 1
         }
 
-        mCurrentSuggestionIndex = nextIndex
-        mService?.requestChooseCandidate(mCurrentSuggestionIndex)
+        currentSuggestionIndex = nextIndex
+        service?.requestChooseCandidate(currentSuggestionIndex)
         updateFloatingCandidates()
     }
 
@@ -763,47 +767,38 @@ class SKKEngine(
      * @param isForward 次に進む（正順）なら true
      */
     fun chooseAdjacentCandidate(isForward: Boolean) {
-        if (mCandidateList.isEmpty()) {
-            return
-        }
-        var nextIndex = mCurrentCandidateIndex
-        if (isForward) {
-            nextIndex++
-        } else {
-            nextIndex--
-        }
+        if (_candidateList.isEmpty()) return
 
-        val listSize = mCandidateList.size
+        val nextIndex = if (isForward) currentCandidateIndex + 1 else currentCandidateIndex - 1
+        val listSize = _candidateList.size
+
         if (nextIndex > listSize - 1) {
-            if (mEnableLearning && mRegisterOnLastCandidate) {
-                val isAbbrevChoose = (state == SKKStateAbbrevConversion.INSTANCE)
-                registerStart(isAbbrevChoose)
+            if (enableLearning && registerOnLastCandidate) {
+                registerStart(state == SKKStateAbbrevConversion)
             } else {
-                mCurrentCandidateIndex = 0
-                mService?.requestChooseCandidate(mCurrentCandidateIndex)
+                currentCandidateIndex = 0
+                service?.requestChooseCandidate(currentCandidateIndex)
                 updateFloatingCandidates()
             }
             updateComposingText()
             return
         } else if (nextIndex < 0) {
-            if (okurigana != null) {
-                headword.append(okurigana)
+            okurigana?.let {
+                headword.append(it)
                 okurigana = null
-                mOkuriConsonant = null
+                okuriConsonant = null
             }
-            if (state == SKKStateHeadwordConversion.INSTANCE) {
-                changeState(SKKStateHeadword.INSTANCE)
-            } else {
-                changeState(SKKStateAbbrev.INSTANCE)
-            }
+            changeState(
+                if (state == SKKStateHeadwordConversion) SKKStateHeadword else SKKStateAbbrev
+            )
             updateSuggestions()
             updateComposingText()
 
-            mCurrentCandidateIndex = 0
+            currentCandidateIndex = 0
             return
         }
-        mCurrentCandidateIndex = nextIndex
-        mService?.requestChooseCandidate(mCurrentCandidateIndex)
+        currentCandidateIndex = nextIndex
+        service?.requestChooseCandidate(currentCandidateIndex)
         updateFloatingCandidates()
         updateComposingText()
     }
@@ -815,16 +810,12 @@ class SKKEngine(
      * @param index 選択された項目のインデックス
      */
     fun pickCandidateViewManually(index: Int) {
-        if (state.isConverting()) {
+        if (state.isConverting) {
             pickCandidate(index)
             updateComposingText()
-        } else {
-            val isAbbrev = (state == SKKStateAbbrev.INSTANCE)
-            val isHeadword = (state == SKKStateHeadword.INSTANCE)
-            if (isAbbrev || isHeadword) {
-                pickSuggestion(index)
-                updateComposingText()
-            }
+        } else if (state == SKKStateAbbrev || state == SKKStateHeadword) {
+            pickSuggestion(index)
+            updateComposingText()
         }
     }
 
@@ -833,30 +824,7 @@ class SKKEngine(
      *
      * @return 入力中なら true
      */
-    fun hasComposing(): Boolean = converter.hasComposing()
-
-    /**
-     * 見出し語のカーソル位置を取得します。
-     *
-     * @return 0 から headword.length までのカーソル位置
-     */
-    fun getHeadwordCursor(): Int {
-        if (!mIsCursorMovedInHeadword) {
-            return headword.length
-        }
-        return mHeadwordCursor.coerceIn(0, headword.length)
-    }
-
-    /**
-     * 見出し語のカーソル位置を設定します。
-     *
-     * @param cursor 新しいカーソル位置
-     */
-    fun setHeadwordCursor(cursor: Int) {
-        mHeadwordCursor = cursor.coerceIn(0, headword.length)
-        mIsCursorMovedInHeadword = true
-        updateUI()
-    }
+    fun hasComposing(): Boolean = converter.composing.isNotEmpty()
 
     /**
      * 見出し語のカーソル位置を相対移動します。
@@ -864,7 +832,7 @@ class SKKEngine(
      * @param delta 移動量（正で右移動、負で左移動）
      */
     fun moveHeadwordCursor(delta: Int) {
-        setHeadwordCursor(getHeadwordCursor() + delta)
+        headwordCursor += delta
     }
 
     /**
@@ -873,16 +841,15 @@ class SKKEngine(
      * @param text 挿入するテキスト
      */
     fun insertHeadwordText(text: String?) {
-        if (text.isNullOrEmpty()) {
-            return
-        }
-        if (!mIsCursorMovedInHeadword) {
+        if (text.isNullOrEmpty()) return
+
+        if (!isCursorMovedInHeadword) {
             headword.append(text)
-            mHeadwordCursor = headword.length
+            headwordCursorPos = headword.length
         } else {
-            val pos = getHeadwordCursor()
+            val pos = headwordCursor
             headword.insert(pos, text)
-            mHeadwordCursor = pos + text.length
+            headwordCursorPos = pos + text.length
         }
         updateUI()
     }
@@ -893,10 +860,10 @@ class SKKEngine(
      * @return 削除が実行された場合は true
      */
     fun deleteHeadwordCharBeforeCursor(): Boolean {
-        val pos = getHeadwordCursor()
+        val pos = headwordCursor
         if (pos > 0) {
             headword.delete(pos - 1, pos)
-            mHeadwordCursor = pos - 1
+            headwordCursorPos = pos - 1
             updateUI()
             return true
         }
@@ -909,7 +876,7 @@ class SKKEngine(
      * @return 削除が実行された場合は true
      */
     fun deleteHeadwordCharAfterCursor(): Boolean {
-        val pos = getHeadwordCursor()
+        val pos = headwordCursor
         if (pos < headword.length) {
             headword.delete(pos, pos + 1)
             updateUI()
@@ -924,7 +891,7 @@ class SKKEngine(
      * @return 削除が実行された場合は true
      */
     fun killHeadwordToLineEnd(): Boolean {
-        val pos = getHeadwordCursor()
+        val pos = headwordCursor
         if (pos < headword.length) {
             headword.delete(pos, headword.length)
             updateUI()
@@ -939,32 +906,27 @@ class SKKEngine(
      * @return 削除が実行された場合は true
      */
     fun killWordHeadwordBackward(): Boolean {
-        val pos = getHeadwordCursor()
-        if (pos <= 0) {
-            return false
-        }
+        val pos = headwordCursor
+        if (pos <= 0) return false
+
         val s = headword.substring(0, pos)
         var i = s.length - 1
-        while (i >= 0 && Character.isWhitespace(s[i])) {
+        while (i >= 0 && s[i].isWhitespace()) {
             i--
         }
         if (i < 0) {
             headword.delete(0, pos)
-            mHeadwordCursor = 0
+            headwordCursorPos = 0
             updateUI()
             return true
         }
         val charType = getCharType(s[i])
-        while (i >= 0) {
-            val c = s[i]
-            if (Character.isWhitespace(c) || getCharType(c) != charType) {
-                break
-            }
+        while (i >= 0 && !s[i].isWhitespace() && getCharType(s[i]) == charType) {
             i--
         }
         val start = i + 1
         headword.delete(start, pos)
-        mHeadwordCursor = start
+        headwordCursorPos = start
         updateUI()
         return true
     }
@@ -975,10 +937,10 @@ class SKKEngine(
      * @return 削除が実行された場合は true
      */
     fun killHeadwordToLineStart(): Boolean {
-        val pos = getHeadwordCursor()
+        val pos = headwordCursor
         if (pos > 0) {
             headword.delete(0, pos)
-            mHeadwordCursor = 0
+            headwordCursorPos = 0
             updateUI()
             return true
         }
@@ -989,22 +951,20 @@ class SKKEngine(
      * 見出し語バッファがクリア・再設定された際にカーソルを末尾にリセットします。
      */
     fun resetHeadwordCursor() {
-        mHeadwordCursor = headword.length
-        mIsCursorMovedInHeadword = false
+        headwordCursorPos = headword.length
+        isCursorMovedInHeadword = false
     }
 
     /**
-     * 後続の見出し語（mRemainingHeadword）が存在する場合、それを見出し語バッファへ戻します。
+     * 後続の見出し語（remainingHeadword）が存在する場合、それを見出し語バッファへ戻します。
      */
     fun restoreRemainingHeadword() {
-        val remaining = mRemainingHeadword
-        if (remaining != null) {
-            val currentHeadwordLen = headword.length
-            headword.append(remaining)
-            mRemainingHeadword = null
-            mHeadwordCursor = currentHeadwordLen
-            mIsCursorMovedInHeadword = true
-        }
+        val remaining = remainingHeadword ?: return
+        val currentHeadwordLen = headword.length
+        headword.append(remaining)
+        remainingHeadword = null
+        headwordCursorPos = currentHeadwordLen
+        isCursorMovedInHeadword = true
     }
 
     /**
@@ -1013,15 +973,8 @@ class SKKEngine(
      * @param c 送り子音
      */
     fun setOkuriConsonant(c: String?) {
-        mOkuriConsonant = c
+        okuriConsonant = c
     }
-
-    /**
-     * 単語登録バッファスタックが空かどうかを判定します。
-     *
-     * @return 空なら true
-     */
-    fun isRegistrationStackEmpty(): Boolean = registrationStack.isEmpty()
 
     /**
      * 現在の（スタック最上層の）単語登録情報を取得します。
@@ -1044,67 +997,52 @@ class SKKEngine(
             while (iterator.hasNext()) {
                 val regInfo = iterator.next()
                 val headerStart = ct.length
-                val header = "【辞書登録: ${regInfo.displayKey}】"
-                ct.append(header)
-                val headerEnd = ct.length
-                ct.setSpan(BackgroundColorSpan(mColorConverting), headerStart, headerEnd, Spanned.SPAN_COMPOSING)
+                ct.append("【辞書登録: ${regInfo.displayKey}】")
+                ct.setSpan(BackgroundColorSpan(colorConverting), headerStart, ct.length, Spanned.SPAN_COMPOSING)
 
-                val converterText = if (regInfo === registrationStack.peekFirst()) converter.getComposing() else null
-                val fullEntryText = regInfo.entry.toString() + (converterText?.toString() ?: "")
+                val converterText = if (regInfo === registrationStack.peekFirst()) converter.composing else null
+                val fullEntryText = regInfo.entry.toString() + converterText?.toString().orEmpty()
                 if (fullEntryText.isNotEmpty()) {
                     val bodyStart = ct.length
                     ct.append(" ")
                     ct.append(fullEntryText)
-                    val bodyEnd = ct.length
-                    ct.setSpan(BackgroundColorSpan(mColorComposing), bodyStart, bodyEnd, Spanned.SPAN_COMPOSING)
+                    ct.setSpan(BackgroundColorSpan(colorComposing), bodyStart, ct.length, Spanned.SPAN_COMPOSING)
                 }
             }
         }
 
-        if (state.isConverting()) {
+        if (state.isConverting) {
             val targetStart = ct.length
-            if (mDisplayState) {
+            if (displayState) {
                 ct.append("▼")
             }
-            val stateText = state.getComposingText(this)
-            if (stateText != null) {
-                ct.append(stateText)
-            }
-            val converterText = converter.getComposing()
-            ct.append(converterText)
-            val targetEnd = ct.length
+            state.getComposingText(this)?.let { ct.append(it) }
+            ct.append(converter.composing)
+            ct.setSpan(BackgroundColorSpan(colorConverting), targetStart, ct.length, Spanned.SPAN_COMPOSING)
 
-            ct.setSpan(BackgroundColorSpan(mColorConverting), targetStart, targetEnd, Spanned.SPAN_COMPOSING)
-
-            val remaining = mRemainingHeadword
-            if (remaining != null) {
+            remainingHeadword?.let { remaining ->
                 val remStart = ct.length
-                if (mDisplayState) {
+                if (displayState) {
                     ct.append("▽")
                 }
                 ct.append(convertText(remaining))
-                val remEnd = ct.length
-                ct.setSpan(BackgroundColorSpan(mColorComposing), remStart, remEnd, Spanned.SPAN_COMPOSING)
+                ct.setSpan(BackgroundColorSpan(colorComposing), remStart, ct.length, Spanned.SPAN_COMPOSING)
             }
-        } else if (state.isTransient()) {
-            if (state == SKKStateHeadword.INSTANCE) {
-                var cursor = getHeadwordCursor()
-                val convertedHeadword = convertText(headword)
-                val headwordStr = convertedHeadword.toString()
-                cursor = cursor.coerceIn(0, headwordStr.length)
+        } else if (state.isTransient) {
+            if (state == SKKStateHeadword) {
+                val headwordStr = convertText(headword).toString()
+                val cursor = headwordCursor.coerceIn(0, headwordStr.length)
 
                 val firstPart = headwordStr.substring(0, cursor)
                 val secondPart = headwordStr.substring(cursor)
-                val converterText = converter.getComposing()
-
                 val isPartial = cursor < headwordStr.length
 
                 val symStart = ct.length
-                if (mDisplayState) {
+                if (displayState) {
                     ct.append("▽")
                 }
                 ct.append(firstPart)
-                ct.append(converterText)
+                ct.append(converter.composing)
                 val targetEnd = ct.length
 
                 val nonTargetStart = ct.length
@@ -1112,47 +1050,39 @@ class SKKEngine(
                 val nonTargetEnd = ct.length
 
                 if (isPartial) {
-                    // 変換範囲変更時: 変換対象（firstPart）を変換用の背景色（mColorConverting）でハイライト
-                    ct.setSpan(BackgroundColorSpan(mColorConverting), symStart, targetEnd, Spanned.SPAN_COMPOSING)
+                    // 変換範囲変更時: 変換対象（firstPart）を変換用の背景色（colorConverting）でハイライト
+                    ct.setSpan(BackgroundColorSpan(colorConverting), symStart, targetEnd, Spanned.SPAN_COMPOSING)
                     if (nonTargetStart < nonTargetEnd) {
-                        ct.setSpan(BackgroundColorSpan(mColorComposing), nonTargetStart, nonTargetEnd, Spanned.SPAN_COMPOSING)
+                        ct.setSpan(BackgroundColorSpan(colorComposing), nonTargetStart, nonTargetEnd, Spanned.SPAN_COMPOSING)
                     }
                 } else {
-                    // 通常の見出し語入力時: 全体を mColorComposing でハイライト
-                    ct.setSpan(BackgroundColorSpan(mColorComposing), symStart, ct.length, Spanned.SPAN_COMPOSING)
+                    // 通常の見出し語入力時: 全体を colorComposing でハイライト
+                    ct.setSpan(BackgroundColorSpan(colorComposing), symStart, ct.length, Spanned.SPAN_COMPOSING)
                 }
             } else {
                 val bgStart = ct.length
-                if (mDisplayState) {
+                if (displayState) {
                     ct.append("▽")
                 }
-                val stateText = state.getComposingText(this)
-                if (stateText != null) {
-                    ct.append(stateText)
-                }
-                val converterText = converter.getComposing()
-                ct.append(converterText)
-                val bgEnd = ct.length
-                ct.setSpan(BackgroundColorSpan(mColorComposing), bgStart, bgEnd, Spanned.SPAN_COMPOSING)
+                state.getComposingText(this)?.let { ct.append(it) }
+                ct.append(converter.composing)
+                ct.setSpan(BackgroundColorSpan(colorComposing), bgStart, ct.length, Spanned.SPAN_COMPOSING)
             }
         } else {
-            val converterText = converter.getComposing()
-            if (converterText != null && converterText.isNotEmpty()) {
+            val converterText = converter.composing
+            if (converterText.isNotEmpty()) {
                 val bgStart = ct.length
                 ct.append(converterText)
-                val bgEnd = ct.length
-                ct.setSpan(BackgroundColorSpan(mColorComposing), bgStart, bgEnd, Spanned.SPAN_COMPOSING)
+                ct.setSpan(BackgroundColorSpan(colorComposing), bgStart, ct.length, Spanned.SPAN_COMPOSING)
             }
         }
 
-        val totalLen = ct.length
-        if (totalLen != 0) {
-            val underline = UnderlineSpan()
-            ct.setSpan(underline, 0, totalLen, Spanned.SPAN_COMPOSING)
+        if (ct.isNotEmpty()) {
+            ct.setSpan(UnderlineSpan(), 0, ct.length, Spanned.SPAN_COMPOSING)
         }
 
-        if (mService != null) {
-            mService.setComposingText(ct, 1)
+        service?.let {
+            it.setComposingText(ct, 1)
             updateFloatingCandidates()
         }
     }
@@ -1160,69 +1090,56 @@ class SKKEngine(
     /**
      * 漢字変換の辞書検索（見出し語検索）を開始します。
      *
-     * 候補が見つからない場合、設定（[mEnableLearning]）が有効であれば
+     * 候補が見つからない場合、設定（[enableLearning]）が有効であれば
      * 直ちに単語登録モードへ移行します。
      */
     fun registrationConversionStart(): Boolean {
         val regInfo = registrationStack.peekFirst() ?: return false
         val query = regInfo.key
-        var list = if (mDictionary != null) {
-            ArrayList(mDictionary.findCandidates(query, regInfo.okurigana))
+        val rawList = dictionary?.findCandidates(query, regInfo.okurigana).orEmpty()
+        val list = if (rawList.isEmpty()) {
+            mutableListOf(createDynamicCand(query))
         } else {
-            ArrayList()
+            rawList.distinctBy { getCandidateDisplayKey(it) }.toMutableList()
         }
-        if (list.isEmpty()) {
-            list.add(createDynamicCand(query))
-        } else {
-            val seen = HashSet<String>()
-            val merged = ArrayList<Candidate>()
-            for (c in list) {
-                if (seen.add(getCandidateDisplayKey(c))) {
-                    merged.add(c)
-                }
-            }
-            list = merged
-        }
-        changeState(SKKStateHeadwordConversion.INSTANCE)
-        mCandidateList = list
-        mCurrentCandidateIndex = 0
+        changeState(SKKStateHeadwordConversion)
+        _candidateList = list
+        currentCandidateIndex = 0
         updateCandidates()
         return true
     }
 
     fun conversionStart() {
-        if (mIsCursorMovedInHeadword) {
-            val pos = getHeadwordCursor()
+        if (isCursorMovedInHeadword) {
+            val pos = headwordCursor
             val len = headword.length
             if (pos in 1 until len) {
                 val targetHeadword = headword.substring(0, pos)
                 val remaining = headword.substring(pos)
                 headword.setLength(0)
                 headword.append(targetHeadword)
-                mRemainingHeadword = remaining
+                remainingHeadword = remaining
                 resetHeadwordCursor()
             } else {
-                mRemainingHeadword = null
+                remainingHeadword = null
             }
         } else {
-            mRemainingHeadword = null
+            remainingHeadword = null
         }
 
         val success = conversionStartInternal(abbrev = false, lastCandidate = false)
         if (!success) {
-            if (mEnableLearning) {
+            if (enableLearning) {
                 registerStart(false)
             } else {
                 // 学習無効時は登録に移行せず、そのまま確定
-                val sb = StringBuilder(headword)
-                if (okurigana != null) {
-                    sb.append(okurigana)
-                } else if (mOkuriConsonant != null) {
-                    sb.append(mOkuriConsonant)
+                val text = buildString {
+                    append(headword)
+                    okurigana?.let { append(it) } ?: okuriConsonant?.let { append(it) }
                 }
-                commitTextSKK(mode.convertText(sb), 1)
+                commitTextSKK(mode.convertText(text), 1)
                 reset()
-                changeState(SKKStateDirect.INSTANCE)
+                changeState(SKKStateDirect)
             }
         }
     }
@@ -1233,13 +1150,13 @@ class SKKEngine(
     fun abbrevConversionStart() {
         val success = conversionStartInternal(abbrev = true, lastCandidate = false)
         if (!success) {
-            if (mEnableLearning) {
+            if (enableLearning) {
                 registerStart(true)
             } else {
                 // Abbrev の場合もそのまま確定
                 commitTextSKK(mode.convertText(headword), 1)
                 reset()
-                changeState(SKKStateDirect.INSTANCE)
+                changeState(SKKStateDirect)
             }
         }
     }
@@ -1252,20 +1169,13 @@ class SKKEngine(
      * @return 1 つ以上の候補が見つかった場合は true
      */
     private fun conversionStartInternal(abbrev: Boolean, lastCandidate: Boolean): Boolean {
-        var query = headword.toString()
-        if (mOkuriConsonant != null) {
-            query += mOkuriConsonant
-        }
+        val query = headword.toString() + okuriConsonant.orEmpty()
 
-        val dictList = if (mDictionary != null) {
-            ArrayList(mDictionary.findCandidates(query, okurigana))
-        } else {
-            ArrayList()
-        }
+        val dictList = dictionary?.findCandidates(query, okurigana).orEmpty()
         val dynamicList = getDynamicCandidates(query)
 
-        val seen = HashSet<String>()
-        val merged = ArrayList<Candidate>()
+        val seen = mutableSetOf<String>()
+        val merged = mutableListOf<Candidate>()
 
         for (c in dictList) {
             if (seen.add(getCandidateDisplayKey(c))) {
@@ -1273,11 +1183,9 @@ class SKKEngine(
             }
         }
 
-        if (dynamicList.isNotEmpty()) {
-            for (c in dynamicList) {
-                if (seen.add(getCandidateDisplayKey(c))) {
-                    merged.add(c)
-                }
+        for (c in dynamicList) {
+            if (seen.add(getCandidateDisplayKey(c))) {
+                merged.add(c)
             }
         }
 
@@ -1295,28 +1203,25 @@ class SKKEngine(
 
         // キーワード '@' 由来のエントリなどを動的としてマーク
         if (query == "@") {
-            for (c in merged) {
-                c.setDynamic(true)
-            }
+            merged.forEach { it.isDynamic = true }
         }
 
         if (abbrev) {
-            changeState(SKKStateAbbrevConversion.INSTANCE)
+            changeState(SKKStateAbbrevConversion)
             val cap = getCapitalization(query)
             if (cap != Capitalization.LOWER) {
-                for (c in merged) {
+                merged.forEach { c ->
                     c.candidate = applyCapitalization(c.candidate, cap) ?: c.candidate
                 }
             }
         } else {
-            changeState(SKKStateHeadwordConversion.INSTANCE)
+            changeState(SKKStateHeadwordConversion)
         }
-        mCandidateList = merged
-        val listSize = merged.size
-        mCurrentCandidateIndex = if (lastCandidate) listSize - 1 else 0
+        _candidateList = merged
+        currentCandidateIndex = if (lastCandidate) merged.size - 1 else 0
         updateCandidates()
-        if (mCurrentCandidateIndex != 0) {
-            mService?.requestChooseCandidate(mCurrentCandidateIndex)
+        if (currentCandidateIndex != 0) {
+            service?.requestChooseCandidate(currentCandidateIndex)
             updateFloatingCandidates()
         }
         return true
@@ -1328,26 +1233,23 @@ class SKKEngine(
      * @return 再変換が正常に開始された場合は true
      */
     fun reConversion(): Boolean {
-        val info = mLastConversion ?: return false
+        val info = lastConversion ?: return false
 
-        val candidate = info.candidate
-        if (mService?.prepareReConversion(candidate) == true) {
-            mDictionary?.rollback()
+        if (service?.prepareReConversion(info.candidate) == true) {
+            dictionary?.rollback()
 
             headword.setLength(0)
             headword.append(info.headword)
             okurigana = info.okurigana
-            mOkuriConsonant = info.okuriConsonant
-            mCandidateList = info.list
-            mCurrentCandidateIndex = info.index
+            okuriConsonant = info.okuriConsonant
+            _candidateList = info.list
+            currentCandidateIndex = info.index
             mode = info.mode
             updateCandidates()
 
-            if (info.abbrev) {
-                changeState(SKKStateAbbrevConversion.INSTANCE)
-            } else {
-                changeState(SKKStateHeadwordConversion.INSTANCE)
-            }
+            changeState(
+                if (info.abbrev) SKKStateAbbrevConversion else SKKStateHeadwordConversion
+            )
             return true
         }
         return false
@@ -1359,31 +1261,17 @@ class SKKEngine(
      * @return 変換が正常に開始された場合は true
      */
     fun convertTextBeforeCursor(): Boolean {
-        val ic = mService?.currentInputConnection ?: return false
+        val ic = service?.currentInputConnection ?: return false
 
         // カーソル直前の文字列を取得（最大100文字）
         val textBefore = ic.getTextBeforeCursor(100, 0)
-        if (textBefore.isNullOrEmpty()) {
-            return false
-        }
+        if (textBefore.isNullOrEmpty()) return false
 
         // 末尾から連続するひらがなを抽出
-        val hiraganaRev = StringBuilder()
-        for (i in textBefore.length - 1 downTo 0) {
-            val c = textBefore[i]
-            if (c in '\u3041'..'\u309F') {
-                hiraganaRev.append(c)
-            } else {
-                break
-            }
-        }
+        val fullHiragana = textBefore.takeLastWhile { it in '\u3041'..'\u309F' }.toString()
+        if (fullHiragana.isEmpty()) return false
 
-        if (hiraganaRev.isEmpty()) {
-            return false
-        }
-
-        val fullHiragana = hiraganaRev.reverse().toString()
-        val isZenzActive = mZenzEngine?.isEnabled == true
+        val isZenzActive = zenzEngine?.isEnabled == true
 
         if (isZenzActive) {
             // Zenz AI (後から変換): SKK候補は使わず、Zenzエンジン候補のみを使用
@@ -1396,17 +1284,17 @@ class SKKEngine(
 
             ic.deleteSurroundingText(targetHeadword.length, 0)
 
-            mPostConversionOriginalText = targetHeadword
-            mPostConversionIsAfterCursor = false
+            postConversionOriginalText = targetHeadword
+            postConversionIsAfterCursor = false
 
             headword.setLength(0)
             headword.append(targetHeadword)
             okurigana = null
-            mOkuriConsonant = null
+            okuriConsonant = null
 
-            changeState(SKKStatePostConversion.INSTANCE)
-            mCandidateList = ArrayList()
-            mCurrentCandidateIndex = 0
+            changeState(SKKStatePostConversion)
+            _candidateList = mutableListOf()
+            currentCandidateIndex = 0
             updateCandidates()
 
             startZenzConversion(targetHeadword, leftContext)
@@ -1414,36 +1302,29 @@ class SKKEngine(
             return true
         } else {
             // Zenz非使用時: SKK辞書から最長一致を検索
-            var targetHeadword: String? = null
-            for (start in 0 until fullHiragana.length) {
-                val sub = fullHiragana.substring(start)
-                val res = mDictionary?.findCandidates(sub, null)
-                if (!res.isNullOrEmpty()) {
-                    targetHeadword = sub
-                    break
-                }
-            }
-            if (targetHeadword == null) {
-                targetHeadword = fullHiragana
-            }
+            val targetHeadword = fullHiragana.indices
+                .asSequence()
+                .map { fullHiragana.substring(it) }
+                .firstOrNull { !dictionary?.findCandidates(it, null).isNullOrEmpty() }
+                ?: fullHiragana
 
             ic.deleteSurroundingText(targetHeadword.length, 0)
 
-            mPostConversionOriginalText = targetHeadword
-            mPostConversionIsAfterCursor = false
+            postConversionOriginalText = targetHeadword
+            postConversionIsAfterCursor = false
 
             headword.setLength(0)
             headword.append(targetHeadword)
             okurigana = null
-            mOkuriConsonant = null
+            okuriConsonant = null
 
             val success = conversionStartInternal(abbrev = false, lastCandidate = false)
             if (success) {
-                changeState(SKKStatePostConversion.INSTANCE)
+                changeState(SKKStatePostConversion)
             } else {
                 restorePostConversion()
                 reset()
-                changeState(SKKStateDirect.INSTANCE)
+                changeState(SKKStateDirect)
             }
 
             updateComposingText()
@@ -1457,50 +1338,36 @@ class SKKEngine(
      * @return 変換が正常に開始された場合は true
      */
     fun convertTextAfterCursor(): Boolean {
-        val ic = mService?.currentInputConnection ?: return false
+        val ic = service?.currentInputConnection ?: return false
 
         // カーソル直後の文字列を取得（最大100文字）
         val textAfter = ic.getTextAfterCursor(100, 0)
-        if (textAfter.isNullOrEmpty()) {
-            return false
-        }
+        if (textAfter.isNullOrEmpty()) return false
 
         // 先頭から連続するひらがなを抽出
-        val hiraganaBuf = StringBuilder()
-        for (i in 0 until textAfter.length) {
-            val c = textAfter[i]
-            if (c in '\u3041'..'\u309F') {
-                hiraganaBuf.append(c)
-            } else {
-                break
-            }
-        }
+        val fullHiragana = textAfter.takeWhile { it in '\u3041'..'\u309F' }.toString()
+        if (fullHiragana.isEmpty()) return false
 
-        if (hiraganaBuf.isEmpty()) {
-            return false
-        }
-
-        val fullHiragana = hiraganaBuf.toString()
-        val isZenzActive = mZenzEngine?.isEnabled == true
+        val isZenzActive = zenzEngine?.isEnabled == true
 
         if (isZenzActive) {
             // Zenz AI (後から変換): SKK候補は使わず、Zenzエンジン候補のみを使用
             val targetHeadword = fullHiragana
-            val leftContext = ic.getTextBeforeCursor(100, 0)?.toString() ?: ""
+            val leftContext = ic.getTextBeforeCursor(100, 0)?.toString().orEmpty()
 
             ic.deleteSurroundingText(0, targetHeadword.length)
 
-            mPostConversionOriginalText = targetHeadword
-            mPostConversionIsAfterCursor = true
+            postConversionOriginalText = targetHeadword
+            postConversionIsAfterCursor = true
 
             headword.setLength(0)
             headword.append(targetHeadword)
             okurigana = null
-            mOkuriConsonant = null
+            okuriConsonant = null
 
-            changeState(SKKStatePostConversion.INSTANCE)
-            mCandidateList = ArrayList()
-            mCurrentCandidateIndex = 0
+            changeState(SKKStatePostConversion)
+            _candidateList = mutableListOf()
+            currentCandidateIndex = 0
             updateCandidates()
 
             startZenzConversion(targetHeadword, leftContext)
@@ -1508,36 +1375,29 @@ class SKKEngine(
             return true
         } else {
             // Zenz非使用時: SKK辞書から最長一致を検索
-            var targetHeadword: String? = null
-            for (len in fullHiragana.length downTo 1) {
-                val sub = fullHiragana.substring(0, len)
-                val res = mDictionary?.findCandidates(sub, null)
-                if (!res.isNullOrEmpty()) {
-                    targetHeadword = sub
-                    break
-                }
-            }
-            if (targetHeadword == null) {
-                targetHeadword = fullHiragana
-            }
+            val targetHeadword = (fullHiragana.length downTo 1)
+                .asSequence()
+                .map { fullHiragana.substring(0, it) }
+                .firstOrNull { !dictionary?.findCandidates(it, null).isNullOrEmpty() }
+                ?: fullHiragana
 
             ic.deleteSurroundingText(0, targetHeadword.length)
 
-            mPostConversionOriginalText = targetHeadword
-            mPostConversionIsAfterCursor = true
+            postConversionOriginalText = targetHeadword
+            postConversionIsAfterCursor = true
 
             headword.setLength(0)
             headword.append(targetHeadword)
             okurigana = null
-            mOkuriConsonant = null
+            okuriConsonant = null
 
             val success = conversionStartInternal(abbrev = false, lastCandidate = false)
             if (success) {
-                changeState(SKKStatePostConversion.INSTANCE)
+                changeState(SKKStatePostConversion)
             } else {
                 restorePostConversion()
                 reset()
-                changeState(SKKStateDirect.INSTANCE)
+                changeState(SKKStateDirect)
             }
 
             updateComposingText()
@@ -1549,19 +1409,17 @@ class SKKEngine(
      * Zenz AI かな漢字変換エンジンに非同期リクエストを送信し、結果を候補リストに逐次反映します。
      */
     private fun startZenzConversion(reading: String, leftContext: String) {
-        val zenz = mZenzEngine
-        if (zenz == null || !zenz.isEnabled) {
-            return
-        }
+        val zenz = zenzEngine
+        if (zenz == null || !zenz.isEnabled) return
 
         zenz.convertAsync(reading, leftContext, object : ZenzListener {
             override fun onCandidateAvailable(candidate: ZenzCandidate) {
                 val skkCand = Candidate(candidate.reading, candidate.surface, "Zenz AI")
-                mMainHandler.post { addZenzCandidate(skkCand) }
+                mainHandler.post { addZenzCandidate(skkCand) }
             }
 
             override fun onConversionComplete() {
-                mMainHandler.post { updateCandidates() }
+                mainHandler.post { updateCandidates() }
             }
         })
     }
@@ -1572,50 +1430,10 @@ class SKKEngine(
     @Synchronized
     private fun addZenzCandidate(candidate: Candidate) {
         val key = getCandidateDisplayKey(candidate)
-        for (c in mCandidateList) {
-            if (getCandidateDisplayKey(c) == key) {
-                return
-            }
-        }
+        if (_candidateList.any { getCandidateDisplayKey(it) == key }) return
 
-        mCandidateList.add(candidate)
+        _candidateList.add(candidate)
         updateCandidates()
-    }
-
-    /**
-     * 現在選択中の候補インデックスを取得します。
-     *
-     * @return 選択インデックス
-     */
-    fun getCurrentCandidateIndex(): Int {
-        return when {
-            state.isConverting() && mCandidateList.isNotEmpty() -> mCurrentCandidateIndex
-            suggestionList.isNotEmpty() -> mCurrentSuggestionIndex
-            else -> 0
-        }
-    }
-
-    /**
-     * 候補選択インデックスを直接指定し、UIおよび Composing Text を更新します。
-     *
-     * @param index 設定する新しいインデックス
-     */
-    fun setCandidateIndex(index: Int) {
-        if (state.isConverting() && mCandidateList.isNotEmpty()) {
-            if (index in 0 until mCandidateList.size) {
-                mCurrentCandidateIndex = index
-                mService?.requestChooseCandidate(mCurrentCandidateIndex)
-                updateFloatingCandidates()
-                updateComposingText()
-            }
-        } else if (suggestionList.isNotEmpty()) {
-            if (index in 0 until suggestionList.size) {
-                mCurrentSuggestionIndex = index
-                mService?.requestChooseCandidate(mCurrentSuggestionIndex)
-                updateFloatingCandidates()
-                updateComposingText()
-            }
-        }
     }
 
     /**
@@ -1626,78 +1444,59 @@ class SKKEngine(
      * @param dCol 列方向の移動量 (-1 = 左, +1 = 右)
      */
     fun chooseCandidate2D(dRow: Int, dCol: Int) {
-        if (mCandidateList.isEmpty() && suggestionList.isEmpty()) {
-            return
-        }
+        if (_candidateList.isEmpty() && suggestionList.isEmpty()) return
 
-        if (mService != null && mService.isFloatingCandidateEnabled()) {
-            mService.navigateCandidateFlexbox2D(dRow, dCol)
-        } else {
-            if (dCol != 0 || dRow != 0) {
-                chooseAdjacentCandidate(dCol > 0 || dRow > 0)
-            }
+        val currentService = service
+        if (currentService != null && currentService.isFloatingCandidateEnabled) {
+            currentService.navigateCandidateFlexbox2D(dRow, dCol)
+        } else if (dCol != 0 || dRow != 0) {
+            chooseAdjacentCandidate(dCol > 0 || dRow > 0)
         }
     }
 
     private fun getCandidateDisplayKey(c: Candidate): String {
         val annotation = c.annotation
-        return if (mShowAnnotation && !annotation.isNullOrEmpty()) {
+        return if (showAnnotation && !annotation.isNullOrEmpty()) {
             "${c.candidate};$annotation"
         } else {
             c.candidate
         }
     }
 
-    private fun getAllCandidateItems(list: List<Candidate>): List<String> {
-        val items = ArrayList<String>()
-        val seen = HashSet<String>()
-        for (c in list) {
-            val item = getCandidateDisplayKey(c)
-            if (seen.add(item)) {
-                items.add(item)
-            }
-        }
-        return items
-    }
+    private fun getAllCandidateItems(list: List<Candidate>): List<String> =
+        list.map { getCandidateDisplayKey(it) }.distinct()
 
-    private fun getAllSuggestionItems(list: List<String>): List<String> = ArrayList(list)
+    private fun getAllSuggestionItems(list: List<String>): List<String> = list.toList()
 
     /**
      * FlexboxLayout（チップ折り返し）ポップアップ用表示を更新します。
      * すべての候補を一括配置し、スムーズにスクロール追従させます。
      */
     fun updateFloatingCandidates() {
-        val service = mService ?: return
+        val currentService = service ?: return
 
-        if (!service.isFloatingCandidateEnabled()) {
-            service.hideFloatingCandidates()
-            service.hideRegistrationPopup()
+        if (!currentService.isFloatingCandidateEnabled) {
+            currentService.hideFloatingCandidates()
+            currentService.hideRegistrationPopup()
             return
         }
 
-        val regInfo = registrationStack.peekFirst()
-
-        if (regInfo != null) {
-            // 単語登録セッション中
-            if (state.isConverting() && mCandidateList.isNotEmpty()) {
-                val items = getAllCandidateItems(mCandidateList)
-                service.showCandidateFlexboxPopup(null, items, mCurrentCandidateIndex)
-            } else if (suggestionList.isNotEmpty()) {
-                val items = getAllSuggestionItems(suggestionList)
-                service.showCandidateFlexboxPopup(null, items, mCurrentSuggestionIndex)
-            } else {
-                service.hideRegistrationPopup()
+        when {
+            state.isConverting && _candidateList.isNotEmpty() -> {
+                val items = getAllCandidateItems(_candidateList)
+                currentService.showCandidateFlexboxPopup(null, items, currentCandidateIndex)
             }
-        } else {
-            // 通常時
-            if (state.isConverting() && mCandidateList.isNotEmpty()) {
-                val items = getAllCandidateItems(mCandidateList)
-                service.showCandidateFlexboxPopup(null, items, mCurrentCandidateIndex)
-            } else if (suggestionList.isNotEmpty()) {
+            suggestionList.isNotEmpty() -> {
                 val items = getAllSuggestionItems(suggestionList)
-                service.showCandidateFlexboxPopup(null, items, mCurrentSuggestionIndex)
-            } else {
-                service.hideFloatingCandidates()
+                currentService.showCandidateFlexboxPopup(null, items, currentSuggestionIndex)
+            }
+            registrationStack.peekFirst() != null -> {
+                // 単語登録セッション中
+                currentService.hideRegistrationPopup()
+            }
+            else -> {
+                // 通常時
+                currentService.hideFloatingCandidates()
             }
         }
     }
@@ -1706,8 +1505,8 @@ class SKKEngine(
      * 現在の候補リストを整形し、UI 側（InputService）へ送ります。
      */
     private fun updateCandidates() {
-        if (mService != null) {
-            mService.setCandidateObjects(mCandidateList)
+        service?.let {
+            it.setCandidateObjects(_candidateList)
             updateFloatingCandidates()
         }
     }
@@ -1718,70 +1517,67 @@ class SKKEngine(
     fun updateSuggestions() {
         if (headword.isEmpty()) {
             suggestionList = emptyList()
-            mService?.hideCandidatesView()
-            mService?.hideFloatingCandidates()
+            service?.hideCandidatesView()
+            service?.hideFloatingCandidates()
             return
         }
 
-        var query = headword.toString()
-        if (mOkuriConsonant != null) {
-            query += mOkuriConsonant
-        }
-
-        val list = mDictionary?.findSuggestions(query) ?: emptyList()
+        val query = headword.toString() + okuriConsonant.orEmpty()
+        val list = dictionary?.findSuggestions(query).orEmpty()
         if (list.isNotEmpty()) {
             suggestionList = list
-            mCurrentSuggestionIndex = 0
+            currentSuggestionIndex = 0
             // 漢字候補をクリアして補完リストを表示
-            if (mService != null) {
-                mService.setCandidateObjects(null)
-                mService.setCandidates(list)
+            service?.let {
+                it.setCandidateObjects(null)
+                it.setCandidates(list)
                 updateFloatingCandidates()
             }
         } else {
             suggestionList = emptyList()
-            mService?.hideCandidatesView()
-            mService?.hideFloatingCandidates()
+            service?.hideCandidatesView()
+            service?.hideFloatingCandidates()
         }
     }
 
     /**
      * 日付の動的候補リストを生成します。
      */
-    private fun generateDateCandidates(cal: Calendar): List<Candidate> {
-        val list = ArrayList<Candidate>()
+    private fun generateDateCandidates(cal: Calendar): List<Candidate> = buildList {
         val date = cal.time
-        list.add(createDynamicCand(SimpleDateFormat("yyyy年M月d日", Locale.JAPANESE).format(date)))
-        list.add(createDynamicCand(SimpleDateFormat("yyyy年M月d日(E)", Locale.JAPANESE).format(date)))
-        list.add(createDynamicCand(SimpleDateFormat("yyyy/MM/dd", Locale.JAPANESE).format(date)))
-        list.add(createDynamicCand(SimpleDateFormat("yyyy-MM-dd", Locale.JAPANESE).format(date)))
-        list.add(createDynamicCand(SimpleDateFormat("yyyy.M.d", Locale.JAPANESE).format(date)))
-        list.add(createDynamicCand(SimpleDateFormat("M月d日", Locale.JAPANESE).format(date)))
+        val formats = listOf(
+            "yyyy年M月d日",
+            "yyyy年M月d日(E)",
+            "yyyy/MM/dd",
+            "yyyy-MM-dd",
+            "yyyy.M.d",
+            "M月d日"
+        )
+        formats.forEach { add(createDynamicCand(SimpleDateFormat(it, Locale.JAPANESE).format(date))) }
 
         try {
             val jaJpLocale = Locale("ja", "JP", "JP")
-            list.add(createDynamicCand(SimpleDateFormat("Gy年M月d日", jaJpLocale).format(date)))
-            list.add(createDynamicCand(SimpleDateFormat("Gy年M月d日(E)", jaJpLocale).format(date)))
-            list.add(createDynamicCand(SimpleDateFormat("GGGGGy.M.d", jaJpLocale).format(date)))
+            listOf("Gy年M月d日", "Gy年M月d日(E)", "GGGGGy.M.d").forEach {
+                add(createDynamicCand(SimpleDateFormat(it, jaJpLocale).format(date)))
+            }
         } catch (_: Exception) {
         }
-        return list
     }
 
     /**
      * 時刻の動的候補リストを生成します。
      */
     private fun generateTimeCandidates(cal: Calendar): List<Candidate> {
-        val list = ArrayList<Candidate>()
         val date = cal.time
-        list.add(createDynamicCand(SimpleDateFormat("H:mm", Locale.JAPANESE).format(date)))
-        list.add(createDynamicCand(SimpleDateFormat("HH:mm:ss", Locale.JAPANESE).format(date)))
-        list.add(createDynamicCand(SimpleDateFormat("H時m分", Locale.JAPANESE).format(date)))
-        list.add(createDynamicCand(SimpleDateFormat("H時m分s秒", Locale.JAPANESE).format(date)))
-        list.add(createDynamicCand(SimpleDateFormat("a h時m分", Locale.JAPANESE).format(date)))
-        list.add(createDynamicCand(SimpleDateFormat("a h:mm", Locale.JAPANESE).format(date)))
-        list.add(createDynamicCand(SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.JAPANESE).format(date)))
-        return list
+        return listOf(
+            "H:mm",
+            "HH:mm:ss",
+            "H時m分",
+            "H時m分s秒",
+            "a h時m分",
+            "a h:mm",
+            "yyyy/MM/dd HH:mm"
+        ).map { createDynamicCand(SimpleDateFormat(it, Locale.JAPANESE).format(date)) }
     }
 
     /**
@@ -1793,49 +1589,42 @@ class SKKEngine(
     fun getDynamicCandidates(key: String?): List<Candidate> {
         if (key == null) return emptyList()
 
-        val list = ArrayList<Candidate>()
         val now = Calendar.getInstance()
-
-        when {
-            key.equals("today", ignoreCase = true) || key.equals("date", ignoreCase = true) -> {
-                list.addAll(generateDateCandidates(now))
+        return when (key.lowercase(Locale.ENGLISH)) {
+            "today", "date" -> generateDateCandidates(now)
+            "tomorrow", "tdate" -> {
+                val cal = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
+                generateDateCandidates(cal)
             }
-            key.equals("tomorrow", ignoreCase = true) || key.equals("tdate", ignoreCase = true) -> {
-                val cal = now.clone() as Calendar
-                cal.add(Calendar.DAY_OF_MONTH, 1)
-                list.addAll(generateDateCandidates(cal))
+            "yesterday", "ydate" -> {
+                val cal = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -1) }
+                generateDateCandidates(cal)
             }
-            key.equals("yesterday", ignoreCase = true) || key.equals("ydate", ignoreCase = true) -> {
-                val cal = now.clone() as Calendar
-                cal.add(Calendar.DAY_OF_MONTH, -1)
-                list.addAll(generateDateCandidates(cal))
-            }
-            key.equals("now", ignoreCase = true) || key.equals("time", ignoreCase = true) -> {
-                list.addAll(generateTimeCandidates(now))
-            }
-            key.equals("year", ignoreCase = true) -> {
+            "now", "time" -> generateTimeCandidates(now)
+            "year" -> buildList {
                 val date = now.time
-                list.add(createDynamicCand(SimpleDateFormat("yyyy年", Locale.JAPANESE).format(date)))
-                list.add(createDynamicCand(SimpleDateFormat("yyyy", Locale.JAPANESE).format(date)))
+                add(createDynamicCand(SimpleDateFormat("yyyy年", Locale.JAPANESE).format(date)))
+                add(createDynamicCand(SimpleDateFormat("yyyy", Locale.JAPANESE).format(date)))
                 try {
                     val jaJpLocale = Locale("ja", "JP", "JP")
-                    list.add(createDynamicCand(SimpleDateFormat("Gy年", jaJpLocale).format(date)))
+                    add(createDynamicCand(SimpleDateFormat("Gy年", jaJpLocale).format(date)))
                 } catch (_: Exception) {
                 }
             }
-            key.equals("month", ignoreCase = true) -> {
+            "month" -> {
                 val date = now.time
-                list.add(createDynamicCand(SimpleDateFormat("M月", Locale.JAPANESE).format(date)))
-                list.add(createDynamicCand(SimpleDateFormat("MM月", Locale.JAPANESE).format(date)))
+                listOf("M月", "MM月").map {
+                    createDynamicCand(SimpleDateFormat(it, Locale.JAPANESE).format(date))
+                }
             }
-            key.equals("day", ignoreCase = true) -> {
+            "day" -> {
                 val date = now.time
-                list.add(createDynamicCand(SimpleDateFormat("d日", Locale.JAPANESE).format(date)))
-                list.add(createDynamicCand(SimpleDateFormat("dd日", Locale.JAPANESE).format(date)))
+                listOf("d日", "dd日").map {
+                    createDynamicCand(SimpleDateFormat(it, Locale.JAPANESE).format(date))
+                }
             }
+            else -> emptyList()
         }
-
-        return list
     }
 
     /**
@@ -1856,35 +1645,32 @@ class SKKEngine(
     fun showDynamicCandidates(key: String?): Boolean {
         if (key == null) return false
 
-        val list = ArrayList(getDynamicCandidates(key))
+        val list = getDynamicCandidates(key).toMutableList()
+        val isAbbrev = state == SKKStateAbbrev || state == SKKStateAbbrevConversion
 
-        val isAbbrev = (state == SKKStateAbbrev.INSTANCE || state == SKKStateAbbrevConversion.INSTANCE)
         if (isAbbrev && key.isNotEmpty()) {
             val cap = getCapitalization(key)
             val headwordSelf = applyCapitalization(key, cap) ?: key
-            val exists = list.any { it.candidate.equals(headwordSelf, ignoreCase = true) }
-            if (!exists) {
+            if (list.none { it.candidate.equals(headwordSelf, ignoreCase = true) }) {
                 list.add(createDynamicCand(headwordSelf))
             }
         }
 
-        if (list.isEmpty()) {
-            return false
-        }
+        if (list.isEmpty()) return false
 
         if (isAbbrev) {
-            changeState(SKKStateAbbrevConversion.INSTANCE)
+            changeState(SKKStateAbbrevConversion)
             val cap = getCapitalization(key)
             if (cap != Capitalization.LOWER) {
-                for (c in list) {
+                list.forEach { c ->
                     c.candidate = applyCapitalization(c.candidate, cap) ?: c.candidate
                 }
             }
         } else {
-            changeState(SKKStateHeadwordConversion.INSTANCE)
+            changeState(SKKStateHeadwordConversion)
         }
-        mCandidateList = list
-        mCurrentCandidateIndex = 0
+        _candidateList = list
+        currentCandidateIndex = 0
         updateCandidates()
         updateComposingText()
         return true
@@ -1898,7 +1684,7 @@ class SKKEngine(
      */
     private fun createDynamicCand(text: String): Candidate {
         // 動的生成候補はシステム辞書扱い（削除不可）とし、動的フラグを立てる
-        return Candidate(text, text, null, null, false).setDynamic(true)
+        return Candidate(text, text, null, null, false).apply { isDynamic = true }
     }
 
     /**
@@ -1910,58 +1696,51 @@ class SKKEngine(
      * @param abbrev Abbrev モードからの移行かどうか
      */
     private fun registerStart(abbrev: Boolean) {
-        val convertedKey = mode.convertText(headword)
-        val displayKey = StringBuilder(convertedKey)
         val currentOkurigana = okurigana
-        if (currentOkurigana != null) {
-            val convertedOkr = mode.convertText(currentOkurigana)
-            displayKey.append("*").append(convertedOkr)
+        val displayKeyStr = buildString {
+            append(mode.convertText(headword))
+            currentOkurigana?.let {
+                append("*")
+                append(mode.convertText(it))
+            }
         }
 
-        val keyStr = headword.toString()
-        val displayKeyStr = displayKey.toString()
         val regInfo = RegistrationInfo(
-            keyStr,
-            currentOkurigana,
-            mOkuriConsonant,
-            displayKeyStr,
-            abbrev,
-            mode
+            key = headword.toString(),
+            okurigana = currentOkurigana,
+            okuriConsonant = okuriConsonant,
+            displayKey = displayKeyStr,
+            abbrev = abbrev,
+            mode = mode
         )
         registrationStack.addFirst(regInfo)
-        changeState(SKKStateDirect.INSTANCE)
+        changeState(SKKStateDirect)
     }
 
     /**
      * 単語登録を中断し、元の候補選択状態に戻ります。
      */
     fun cancelRegister() {
-        val regInfo = registrationStack.peekFirst() ?: return
-        registrationStack.removeFirst()
+        val regInfo = registrationStack.pollFirst() ?: return
         if (registrationStack.isEmpty()) {
-            mService?.hideRegistrationPopup()
+            service?.hideRegistrationPopup()
         }
         headword.setLength(0)
         headword.append(regInfo.key)
         okurigana = regInfo.okurigana
-        mOkuriConsonant = regInfo.okuriConsonant
+        okuriConsonant = regInfo.okuriConsonant
         mode = regInfo.mode
 
-        val success = conversionStartInternal(regInfo.abbrev, true)
-        if (success) {
+        if (conversionStartInternal(regInfo.abbrev, true)) {
             return
         }
 
-        if (okurigana != null) {
-            headword.append(okurigana)
+        okurigana?.let {
+            headword.append(it)
             okurigana = null
-            mOkuriConsonant = null
+            okuriConsonant = null
         }
-        if (regInfo.abbrev) {
-            changeState(SKKStateAbbrev.INSTANCE)
-        } else {
-            changeState(SKKStateHeadword.INSTANCE)
-        }
+        changeState(if (regInfo.abbrev) SKKStateAbbrev else SKKStateHeadword)
         updateSuggestions()
     }
 
@@ -1969,18 +1748,13 @@ class SKKEngine(
      * 単語登録を完了し、現在の登録情報を辞書に保存します。
      */
     fun finishRegistration() {
-        val regInfo = registrationStack.peekFirst() ?: return
+        val regInfo = registrationStack.pollFirst() ?: return
 
         val entry = regInfo.entry.toString()
         if (entry.isNotEmpty()) {
-            var key = regInfo.key
-            if (regInfo.okuriConsonant != null) {
-                key += regInfo.okuriConsonant
-            }
-            mDictionary?.addEntry(key, entry, regInfo.okurigana)
+            val key = regInfo.key + regInfo.okuriConsonant.orEmpty()
+            dictionary?.addEntry(key, entry, regInfo.okurigana)
         }
-
-        registrationStack.removeFirst()
 
         val parentRegInfo = registrationStack.peekFirst()
         if (parentRegInfo != null) {
@@ -1990,7 +1764,7 @@ class SKKEngine(
             }
         } else {
             // 最外枠の単語登録完了時：確定した登録語をエディタにコミットする
-            mService?.hideRegistrationPopup()
+            service?.hideRegistrationPopup()
             if (entry.isNotEmpty()) {
                 commitTextSKK(entry, 1)
             }
@@ -2002,29 +1776,10 @@ class SKKEngine(
     }
 
     /**
-     * 現在選択中の候補文字列（送り込み）を取得します。
-     *
-     * @return 確定用文字列
-     */
-    fun getCurrentCandidate(): String {
-        if (mCandidateList.isEmpty()) {
-            return headword.toString()
-        }
-        val c = mCandidateList[mCurrentCandidateIndex]
-        val candidate = c.candidate
-        val currentOkurigana = okurigana
-        return if (currentOkurigana != null) {
-            candidate + currentOkurigana
-        } else {
-            candidate
-        }
-    }
-
-    /**
      * 現在選択されている変換候補を確定します。
      */
     fun pickCurrentCandidate() {
-        pickCandidate(mCurrentCandidateIndex)
+        pickCandidate(currentCandidateIndex)
     }
 
     /**
@@ -2033,33 +1788,28 @@ class SKKEngine(
      * @param halfWidth 半角カタカナへ変換する場合は true、全角カタカナの場合は false
      */
     fun pickCurrentCandidateAsKatakana(halfWidth: Boolean) {
-        if (!state.isConverting() || mCurrentCandidateIndex < 0 || mCurrentCandidateIndex >= mCandidateList.size) {
-            return
-        }
+        if (!state.isConverting || currentCandidateIndex !in _candidateList.indices) return
 
-        val c = mCandidateList[mCurrentCandidateIndex]
-        var candidateStr = c.candidate
-        if (okurigana != null) {
-            candidateStr += okurigana
-        }
+        val candidateStr = _candidateList[currentCandidateIndex].candidate + okurigana.orEmpty()
         val converted = if (halfWidth) {
             RomajiConverter.toHalfKatakana(candidateStr)
         } else {
             RomajiConverter.toWideKatakana(candidateStr)
         }
         commitTextSKK(converted, 1)
-        mPostConversionOriginalText = null
-        val remaining = mRemainingHeadword
+        postConversionOriginalText = null
+
+        val remaining = remainingHeadword
         if (remaining != null) {
-            mRemainingHeadword = null
+            remainingHeadword = null
             headword.setLength(0)
             headword.append(remaining)
             okurigana = null
-            mOkuriConsonant = null
+            okuriConsonant = null
             resetHeadwordCursor()
-            changeState(SKKStateHeadword.INSTANCE)
+            changeState(SKKStateHeadword)
         } else {
-            changeState(SKKStateDirect.INSTANCE)
+            changeState(SKKStateDirect)
         }
     }
 
@@ -2069,64 +1819,55 @@ class SKKEngine(
      * @param index 候補のインデックス
      */
     fun pickCandidate(index: Int) {
-        if (!state.isConverting()) {
-            return
-        }
-        if (index < 0 || index >= mCandidateList.size) {
-            if (mCandidateList.isEmpty()) {
+        if (!state.isConverting) return
+        if (index !in _candidateList.indices) {
+            if (_candidateList.isEmpty()) {
                 reset()
-                changeState(SKKStateDirect.INSTANCE)
+                changeState(SKKStateDirect)
             }
             return
         }
 
-        val c = mCandidateList[index]
-        var candidateStr = c.candidate
-        if (okurigana != null) {
-            candidateStr += okurigana
-        }
+        val c = _candidateList[index]
+        val candidateStr = c.candidate + okurigana.orEmpty()
         val finalCandidate = mode.convertText(candidateStr)
         commitTextSKK(finalCandidate, 1)
-        mPostConversionOriginalText = null
+        postConversionOriginalText = null
 
-        var key = headword.toString()
-        if (mOkuriConsonant != null) {
-            key += mOkuriConsonant
-        }
+        val key = headword.toString() + okuriConsonant.orEmpty()
 
         // 動的に生成された候補（学習不要な候補）は辞書登録（学習）をスキップする
-        if (mEnableLearning && !c.isDynamic && c.rawCandidate != null) {
+        if (enableLearning && !c.isDynamic) {
             logI("Learning: key=$key, cand=${c.rawCandidate}")
-            mDictionary?.addEntry(key, c.rawCandidate, okurigana)
+            dictionary?.addEntry(key, c.rawCandidate, okurigana)
         } else {
-            logI("Skip learning: enable=$mEnableLearning, dynamic=${c.isDynamic}, raw=${c.rawCandidate != null}")
+            logI("Skip learning: enable=$enableLearning, dynamic=${c.isDynamic}")
         }
 
         if (registrationStack.isEmpty()) {
-            val isAbbrevChoose = (state == SKKStateAbbrevConversion.INSTANCE)
-            mLastConversion = ConversionInfo(
-                finalCandidate.toString(),
-                mCandidateList,
-                index,
-                headword.toString(),
-                okurigana,
-                mOkuriConsonant,
-                isAbbrevChoose,
-                mode
+            lastConversion = ConversionInfo(
+                candidate = finalCandidate.toString(),
+                list = _candidateList,
+                index = index,
+                headword = headword.toString(),
+                okurigana = okurigana,
+                okuriConsonant = okuriConsonant,
+                abbrev = state == SKKStateAbbrevConversion,
+                mode = mode
             )
         }
 
-        val remaining = mRemainingHeadword
+        val remaining = remainingHeadword
         if (remaining != null) {
-            mRemainingHeadword = null
+            remainingHeadword = null
             headword.setLength(0)
             headword.append(remaining)
             okurigana = null
-            mOkuriConsonant = null
+            okuriConsonant = null
             resetHeadwordCursor()
-            changeState(SKKStateHeadword.INSTANCE)
+            changeState(SKKStateHeadword)
         } else {
-            changeState(SKKStateDirect.INSTANCE)
+            changeState(SKKStateDirect)
         }
     }
 
@@ -2134,48 +1875,37 @@ class SKKEngine(
      * 現在選択されている変換候補をユーザー辞書から削除し、候補リストを更新します。
      */
     fun purgeCurrentCandidate() {
-        if (mCandidateList.isEmpty()) {
-            return
-        }
+        if (_candidateList.isEmpty()) return
 
-        val c = mCandidateList[mCurrentCandidateIndex]
+        val c = _candidateList[currentCandidateIndex]
 
         // ユーザー辞書由来でない場合は削除しない
-        if (!c.isUserDict) {
-            return
-        }
+        if (!c.isUserDict) return
 
-        var key = headword.toString()
-        if (mOkuriConsonant != null) {
-            key += mOkuriConsonant
-        }
+        val key = headword.toString() + okuriConsonant.orEmpty()
 
         // 辞書から削除
-        mDictionary?.removeEntry(key, c.rawCandidate, okurigana)
+        dictionary?.removeEntry(key, c.rawCandidate, okurigana)
 
         // リストから削除して UI を更新
-        mCandidateList.removeAt(mCurrentCandidateIndex)
+        _candidateList.removeAt(currentCandidateIndex)
 
-        if (mCandidateList.isEmpty()) {
+        if (_candidateList.isEmpty()) {
             // 全ての候補がなくなったら変換キャンセル扱い
-            if (okurigana != null) {
-                headword.append(okurigana)
+            okurigana?.let {
+                headword.append(it)
                 okurigana = null
-                mOkuriConsonant = null
+                okuriConsonant = null
             }
-            if (state == SKKStateHeadwordConversion.INSTANCE) {
-                changeState(SKKStateHeadword.INSTANCE)
-            } else {
-                changeState(SKKStateAbbrev.INSTANCE)
-            }
+            changeState(
+                if (state == SKKStateHeadwordConversion) SKKStateHeadword else SKKStateAbbrev
+            )
             updateSuggestions()
         } else {
             // インデックスを調整して再表示
-            if (mCurrentCandidateIndex >= mCandidateList.size) {
-                mCurrentCandidateIndex = mCandidateList.size - 1
-            }
+            currentCandidateIndex = currentCandidateIndex.coerceAtMost(_candidateList.size - 1)
             updateCandidates()
-            mService?.requestChooseCandidate(mCurrentCandidateIndex)
+            service?.requestChooseCandidate(currentCandidateIndex)
             updateFloatingCandidates()
         }
         updateComposingText()
@@ -2185,7 +1915,7 @@ class SKKEngine(
      * 現在選択中の補完候補（Suggestion）を確定し、変換中状態へ移行します。
      */
     fun pickCurrentSuggestion() {
-        pickSuggestion(mCurrentSuggestionIndex)
+        pickSuggestion(currentSuggestionIndex)
     }
 
     /**
@@ -2194,22 +1924,18 @@ class SKKEngine(
      * @param index 補完リスト内のインデックス
      */
     fun pickSuggestion(index: Int) {
-        if (index < 0 || index >= suggestionList.size) {
-            return
-        }
-        val s = suggestionList[index]
+        val s = suggestionList.getOrNull(index) ?: return
 
         headword.setLength(0)
         headword.append(s)
-        if (state == SKKStateAbbrev.INSTANCE) {
+        if (state == SKKStateAbbrev) {
             abbrevConversionStart()
-        } else if (state == SKKStateHeadword.INSTANCE) {
+        } else if (state == SKKStateHeadword) {
             val lastIndex = s.length - 1
             val lastCode = s.codePointAt(lastIndex)
             if (RomajiConverter.isAlphabet(lastCode)) {
                 headword.deleteCharAt(lastIndex)
-                val upperCode = Character.toUpperCase(lastCode)
-                processKey(upperCode)
+                processKey(Character.toUpperCase(lastCode))
             } else {
                 conversionStart()
             }
@@ -2221,10 +1947,10 @@ class SKKEngine(
      * 辞書以外の実行時キャッシュをクリアし、初期の確定モード（Direct）へ戻る準備を整えます。
      */
     fun reset() {
-        mPostConversionOriginalText = null
+        postConversionOriginalText = null
         clearBuffers()
         registrationStack.clear()
-        mService?.hideRegistrationPopup()
+        service?.hideRegistrationPopup()
     }
 
     /**
@@ -2235,9 +1961,9 @@ class SKKEngine(
         converter.reset()
         headword.setLength(0)
         resetHeadwordCursor()
-        mRemainingHeadword = null
+        remainingHeadword = null
         okurigana = null
-        mOkuriConsonant = null
+        okuriConsonant = null
         clearCandidates()
     }
 
@@ -2246,12 +1972,12 @@ class SKKEngine(
      * 状態遷移時や、入力をキャンセルしてクリーンアップが必要な際に呼び出されます。
      */
     fun clearCandidates() {
-        mCandidateList = mutableListOf()
+        _candidateList = mutableListOf()
         suggestionList = emptyList()
-        mCurrentCandidateIndex = 0
-        mCurrentSuggestionIndex = 0
-        mService?.hideCandidatesView()
-        mService?.hideFloatingCandidates()
+        currentCandidateIndex = 0
+        currentSuggestionIndex = 0
+        service?.hideCandidatesView()
+        service?.hideFloatingCandidates()
     }
 
     /**
@@ -2263,7 +1989,7 @@ class SKKEngine(
     fun changeMode(mode: SKKMode, finish: Boolean) {
         if (finish) {
             state.finish(this)
-            changeState(SKKStateDirect.INSTANCE)
+            changeState(SKKStateDirect)
         }
         this.mode = mode
         updateUI()
@@ -2275,12 +2001,11 @@ class SKKEngine(
      * @param state  新しい状態
      * @param finish 現在の状態を強制確定させる場合は true
      */
-    @JvmOverloads
     fun changeState(state: SKKState, finish: Boolean = false) {
         if (finish) {
             this.state.finish(this)
         }
-        if (state == SKKStateDirect.INSTANCE && this.state != SKKStateDirect.INSTANCE) {
+        if (state == SKKStateDirect && this.state != SKKStateDirect) {
             restorePostConversion()
         }
         this.state.onExitState(this)
@@ -2294,35 +2019,13 @@ class SKKEngine(
      *
      * @return 使用する場合は true
      */
-    fun useJisx0201Kana(): Boolean = mUseJisx0201Kana
+    fun useJisx0201Kana(): Boolean = isJisx0201KanaEnabled
 
     /**
      * アイコンやツールチップなどのUI表示を更新します。
      */
     private fun updateUI() {
-        mService?.requestUIUpdate()
-    }
-
-    /**
-     * 現在の状態またはモードに応じたアイコンの種類を取得します。
-     *
-     * @return アイコンの種類
-     */
-    fun getCurrentIcon(): SKKIcon {
-        var icon = state.getIcon()
-        if (icon == SKKIcon.NONE) {
-            icon = mode.getIcon()
-        }
-        return icon
-    }
-
-    /**
-     * 現在の状態またはモードに応じたツールチップテキストを取得します。
-     *
-     * @return ツールチップテキスト
-     */
-    fun getCurrentTooltip(): String? {
-        return state.getText() ?: mode.getText()
+        service?.requestUIUpdate()
     }
 
     /**
@@ -2330,20 +2033,19 @@ class SKKEngine(
      */
     class RegistrationInfo(
         /** 登録対象の見出し語（辞書キー）。 */
-        @JvmField var key: String,
+        var key: String,
         /** 登録対象の送り仮名。 */
-        @JvmField var okurigana: String?,
+        var okurigana: String?,
         /** 登録対象の送り子音（辞書検索用）。 */
-        @JvmField var okuriConsonant: String?,
+        var okuriConsonant: String?,
         /** 登録中の画面に表示されるプロンプト用の見出し語（例: "かな*s"）。 */
-        @JvmField var displayKey: String,
+        var displayKey: String,
         /** Abbrev 変換からの登録かどうか。 */
-        @JvmField var abbrev: Boolean,
+        var abbrev: Boolean,
         /** 登録開始時点での入力モード（セッション終了時に復元するため）。 */
-        @JvmField var mode: SKKMode
+        var mode: SKKMode
     ) {
         /** ユーザーが入力した登録単語本体（バリュー）。 */
-        @JvmField
         var entry: StringBuilder = StringBuilder()
     }
 
@@ -2376,28 +2078,15 @@ class SKKEngine(
          * @param headword 入力された見出し語
          * @return [Capitalization] の値
          */
-        @JvmStatic
         fun getCapitalization(headword: String?): Capitalization {
-            if (headword.isNullOrEmpty()) {
-                return Capitalization.LOWER
+            if (headword.isNullOrEmpty()) return Capitalization.LOWER
+            val hasUpper = headword.any { it.isUpperCase() }
+            val hasLower = headword.any { it.isLowerCase() }
+            return when {
+                hasUpper && !hasLower -> Capitalization.UPPER
+                headword[0].isUpperCase() -> Capitalization.TITLE
+                else -> Capitalization.LOWER
             }
-            var hasUpper = false
-            var hasLower = false
-            for (i in headword.indices) {
-                val c = headword[i]
-                if (Character.isUpperCase(c)) {
-                    hasUpper = true
-                } else if (Character.isLowerCase(c)) {
-                    hasLower = true
-                }
-            }
-            if (hasUpper && !hasLower) {
-                return Capitalization.UPPER
-            }
-            if (Character.isUpperCase(headword[0])) {
-                return Capitalization.TITLE
-            }
-            return Capitalization.LOWER
         }
 
         /**
@@ -2407,20 +2096,13 @@ class SKKEngine(
          * @param cap  大文字スタイル
          * @return 変換後の文字列
          */
-        @JvmStatic
         fun applyCapitalization(text: String?, cap: Capitalization): String? {
-            if (text.isNullOrEmpty() || cap == Capitalization.LOWER) {
-                return text
+            if (text.isNullOrEmpty()) return text
+            return when (cap) {
+                Capitalization.LOWER -> text
+                Capitalization.UPPER -> text.uppercase(Locale.ENGLISH)
+                Capitalization.TITLE -> if (text[0].isLowerCase()) text[0].uppercaseChar() + text.substring(1) else text
             }
-            if (cap == Capitalization.UPPER) {
-                return text.uppercase(Locale.ENGLISH)
-            }
-            if (cap == Capitalization.TITLE) {
-                if (Character.isLowerCase(text[0])) {
-                    return Character.toUpperCase(text[0]) + text.substring(1)
-                }
-            }
-            return text
         }
     }
 }

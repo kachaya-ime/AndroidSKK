@@ -16,7 +16,6 @@ object DefaultLayouts {
      * @param key レイアウトを識別するキー名
      * @return レイアウトの JSON 文字列。見つからない場合は null。
      */
-    @JvmStatic
     fun get(context: Context, key: String): String? = when (key) {
         "custom_qwerty_layout_normal" -> AssetLoader.loadAssetString(context, "layouts/qwerty_normal.json")
         "custom_qwerty_layout_shift" -> AssetLoader.loadAssetString(context, "layouts/qwerty_shift.json")

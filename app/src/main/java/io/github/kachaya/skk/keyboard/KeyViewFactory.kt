@@ -23,7 +23,6 @@ object KeyViewFactory {
      * @param config キーの構成情報
      * @return スタイルが適用された Button インスタンス
      */
-    @JvmStatic
     fun createKeyButton(context: Context, config: KeyConfig): Button {
         val themedContext = InputService.getThemedContext(context)
         // 機能キー（コードあり）か文字キーかでスタイルと背景を切り替える
@@ -32,18 +31,15 @@ object KeyViewFactory {
         val bgRes = if (isFunctional) R.drawable.bg_function_button_selector else R.drawable.bg_character_button_selector
 
         // ContextThemeWrapper を使用してスタイルを適用した Button を生成
-        val b = Button(ContextThemeWrapper(themedContext, style), null, 0)
-        b.tag = config
-        b.isAllCaps = false
-        b.setPadding(0, 0, 0, 0)
-
-        // 背景を明示的に設定（Borderless スタイルによる背景消失の防止）
-        b.setBackgroundResource(bgRes)
-
-        // ラベルテキストとフォントサイズを設定
-        updateKeyButton(b, config)
-
-        return b
+        return Button(ContextThemeWrapper(themedContext, style), null, 0).apply {
+            tag = config
+            isAllCaps = false
+            setPadding(0, 0, 0, 0)
+            // 背景を明示的に設定（Borderless スタイルによる背景消失の防止）
+            setBackgroundResource(bgRes)
+            // ラベルテキストとフォントサイズを設定
+            updateKeyButton(this, config)
+        }
     }
 
     /**
@@ -52,7 +48,6 @@ object KeyViewFactory {
      * @param b 対象の Button
      * @param config 設定するキーの構成情報
      */
-    @JvmStatic
     fun updateKeyButton(b: Button?, config: KeyConfig?) {
         if (b == null) return
         if (config == null) {
@@ -79,14 +74,10 @@ object KeyViewFactory {
      * @param b 対象の Button
      * @param label 設定するラベル文字列
      */
-    @JvmStatic
     fun updateKeyLabel(b: Button?, label: String?) {
         if (b == null) return
         b.text = label
-        if (label != null && label.length >= 2) {
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        } else {
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-        }
+        val textSizeSp = if (label != null && label.length >= 2) 12f else 22f
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
     }
 }

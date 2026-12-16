@@ -18,38 +18,20 @@ abstract class KeyboardView @JvmOverloads constructor(
 ) : LinearLayout(context, attrs) {
 
     /** キーアクションの通知先リスナー。 */
-    @JvmField
-    var mListener: OnKeyActionListener? = null
+    var onKeyActionListener: OnKeyActionListener? = null
+
+    /** キーボードの行の高さ（ピクセル）。サブクラスで必要に応じてオーバーライドします。 */
+    open var rowHeight: Int = 0
 
     /** 触覚フィードバックが有効かどうか。 */
-    protected var mHapticEnabled: Boolean = false
-
-    /**
-     * キーアクションリスナーを設定します。
-     *
-     * @param listener リスナー
-     */
-    fun setOnKeyActionListener(listener: OnKeyActionListener?) {
-        mListener = listener
-    }
-
-    /**
-     * キーボードの行の高さを設定します。
-     *
-     * サブクラスでレイアウトの再構築が必要な場合にオーバーライドします。
-     *
-     * @param height 行の高さ（ピクセル）
-     */
-    open fun setRowHeight(height: Int) {
-        // サブクラスで必要に応じて実装
-    }
+    protected var hapticEnabled: Boolean = false
 
     /**
      * 共有設定から最新の設定（触覚フィードバックの有無等）を読み込みます。
      * サブクラスでオーバーライドする場合は super.readPrefs() を呼び出す必要があります。
      */
     open fun readPrefs() {
-        mHapticEnabled = PreferenceManager.getDefaultSharedPreferences(context)
+        hapticEnabled = PreferenceManager.getDefaultSharedPreferences(context)
             .getBoolean("haptic_feedback", true)
     }
 
@@ -66,7 +48,7 @@ abstract class KeyboardView @JvmOverloads constructor(
      * @param v 対象のビュー
      */
     protected open fun performHapticFeedback(v: View) {
-        if (mHapticEnabled) {
+        if (hapticEnabled) {
             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
     }

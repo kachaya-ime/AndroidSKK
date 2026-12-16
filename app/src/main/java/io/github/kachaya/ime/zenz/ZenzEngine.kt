@@ -25,7 +25,7 @@ class ZenzEngine(private val context: Context?) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var enabled = false
-    var config: ZenzConfig = ZenzConfig.Builder().build()
+    var config: ZenzConfig = ZenzConfig()
 
     private var loadedModelPath = ""
     private var loadedThreads = -1
@@ -41,9 +41,7 @@ class ZenzEngine(private val context: Context?) {
 
     val isLoaded: Boolean
         get() {
-            if (!ZenzNative.isLibraryLoaded) {
-                return false
-            }
+            if (!ZenzNative.isLibraryLoaded) return false
             return try {
                 native.nativeIsLoaded()
             } catch (e: Exception) {
@@ -52,15 +50,20 @@ class ZenzEngine(private val context: Context?) {
             }
         }
 
+    private fun resetLoadedState() {
+        loadedModelPath = ""
+        loadedThreads = -1
+        loadedCtxSize = -1
+        loadedGpuLayers = -1
+    }
+
     /**
      * SharedPreferences から設定値を読み込み、エンジン設定を再反映します。
      *
      * @param prefs アプリ共有設定オブジェクト
      */
     fun reloadPreferences(prefs: SharedPreferences?) {
-        if (prefs == null) {
-            return
-        }
+        prefs ?: return
         val engine = prefs.getString(ZenzConfig.PREF_KEY_CONVERSION_ENGINE, null)
         enabled = if (engine != null) {
             ZenzConfig.ENGINE_ZENZ == engine
@@ -72,15 +75,14 @@ class ZenzEngine(private val context: Context?) {
         if (enabled) {
             val modelPath = config.modelPath
             if (modelPath.isNotEmpty() && File(modelPath).exists()) {
-                initAsync(modelPath, config.threads, config.ctxSize, config.gpuLayers, null)
+                initAsync(modelPath, config.threads, config.ctxSize, config.gpuLayers)
             } else {
                 initFromAssetsAsync(
                     context,
                     ZenzConfig.DEFAULT_ASSET_MODEL_NAME,
                     config.threads,
                     config.ctxSize,
-                    config.gpuLayers,
-                    null
+                    config.gpuLayers
                 )
             }
         } else {
@@ -106,9 +108,7 @@ class ZenzEngine(private val context: Context?) {
         nGpuLayers: Int,
         onComplete: Runnable? = null
     ) {
-        if (!ZenzNative.isLibraryLoaded || context == null) {
-            return
-        }
+        if (!ZenzNative.isLibraryLoaded || context == null) return
 
         executor.execute {
             val modelPath = prepareModelFileFromAssets(context, assetFileName)
@@ -120,24 +120,18 @@ class ZenzEngine(private val context: Context?) {
                     nGpuLayers == loadedGpuLayers
                 ) {
                     Log.d(TAG, "Model already loaded. Skipping.")
-                    if (onComplete != null) {
-                        mainHandler.post(onComplete)
-                    }
+                    onComplete?.let(mainHandler::post)
                     return@execute
                 }
 
-                val success = native.nativeInit(modelPath, nThreads, nCtx, nGpuLayers)
-                if (success) {
+                if (native.nativeInit(modelPath, nThreads, nCtx, nGpuLayers)) {
                     loadedModelPath = modelPath
                     loadedThreads = nThreads
                     loadedCtxSize = nCtx
                     loadedGpuLayers = nGpuLayers
                     Log.i(TAG, "Successfully loaded GGUF model: $modelPath")
                 } else {
-                    loadedModelPath = ""
-                    loadedThreads = -1
-                    loadedCtxSize = -1
-                    loadedGpuLayers = -1
+                    resetLoadedState()
                     Log.e(TAG, "Failed to load GGUF model: $modelPath")
                 }
             } else {
@@ -145,9 +139,7 @@ class ZenzEngine(private val context: Context?) {
             }
 
             lastPromptTokens = null
-            if (onComplete != null) {
-                mainHandler.post(onComplete)
-            }
+            onComplete?.let(mainHandler::post)
         }
     }
 
@@ -167,9 +159,7 @@ class ZenzEngine(private val context: Context?) {
         nGpuLayers: Int,
         onComplete: Runnable? = null
     ) {
-        if (!ZenzNative.isLibraryLoaded) {
-            return
-        }
+        if (!ZenzNative.isLibraryLoaded) return
         executor.execute {
             if (isLoaded &&
                 modelPath == loadedModelPath &&
@@ -178,35 +168,25 @@ class ZenzEngine(private val context: Context?) {
                 nGpuLayers == loadedGpuLayers
             ) {
                 Log.d(TAG, "Model already loaded with same params. Skipping.")
-                if (onComplete != null) {
-                    mainHandler.post(onComplete)
-                }
+                onComplete?.let(mainHandler::post)
                 return@execute
             }
             val file = File(modelPath)
             if (!file.exists() || !file.canRead()) {
                 Log.e(TAG, "Model file inaccessible: $modelPath")
-                if (onComplete != null) {
-                    mainHandler.post(onComplete)
-                }
+                onComplete?.let(mainHandler::post)
                 return@execute
             }
-            val success = native.nativeInit(modelPath, nThreads, nCtx, nGpuLayers)
-            if (success) {
+            if (native.nativeInit(modelPath, nThreads, nCtx, nGpuLayers)) {
                 loadedModelPath = modelPath
                 loadedThreads = nThreads
                 loadedCtxSize = nCtx
                 loadedGpuLayers = nGpuLayers
             } else {
-                loadedModelPath = ""
-                loadedThreads = -1
-                loadedCtxSize = -1
-                loadedGpuLayers = -1
+                resetLoadedState()
             }
             lastPromptTokens = null
-            if (onComplete != null) {
-                mainHandler.post(onComplete)
-            }
+            onComplete?.let(mainHandler::post)
         }
     }
 
@@ -214,9 +194,7 @@ class ZenzEngine(private val context: Context?) {
      * モデルおよびネイティブリソースを非同期でクローズ・解放します。
      */
     fun closeAsync() {
-        if (!ZenzNative.isLibraryLoaded) {
-            return
-        }
+        if (!ZenzNative.isLibraryLoaded) return
         executor.execute {
             try {
                 if (native.nativeIsLoaded()) {
@@ -225,10 +203,7 @@ class ZenzEngine(private val context: Context?) {
             } catch (e: Exception) {
                 Log.e(TAG, "Error closing native context", e)
             } finally {
-                loadedModelPath = ""
-                loadedThreads = -1
-                loadedCtxSize = -1
-                loadedGpuLayers = -1
+                resetLoadedState()
                 lastPromptTokens = null
             }
         }
@@ -244,26 +219,27 @@ class ZenzEngine(private val context: Context?) {
      */
     fun formatZenzV3Prompt(reading: String, contextLeft: String?, contextRight: String?): String {
         val katakana = toWideKatakana(reading)
-        var cleanContext = ""
-        if (!contextLeft.isNullOrBlank()) {
-            cleanContext = contextLeft
-                .replace(Regex("[\\r\\n\\t]"), "")
-                .replace(Regex("^[a-zA-Z]+"), "")
+        val cleanContext = if (!contextLeft.isNullOrBlank()) {
+            contextLeft
+                .replace(CONTROL_WHITESPACE_REGEX, "")
+                .replace(LEADING_ASCII_REGEX, "")
                 .trim()
+        } else {
+            ""
         }
-        val sb = StringBuilder()
 
-        if (cleanContext.isNotEmpty()) {
-            sb.append("\uEE02").append(cleanContext)
-        }
-        if (!contextRight.isNullOrBlank()) {
-            val cleanRight = contextRight.replace(Regex("[\\r\\n\\t]"), "").trim()
-            if (cleanRight.isNotEmpty()) {
-                sb.append("\uEE07").append(cleanRight)
+        return buildString {
+            if (cleanContext.isNotEmpty()) {
+                append("\uEE02").append(cleanContext)
             }
+            if (!contextRight.isNullOrBlank()) {
+                val cleanRight = contextRight.replace(CONTROL_WHITESPACE_REGEX, "").trim()
+                if (cleanRight.isNotEmpty()) {
+                    append("\uEE07").append(cleanRight)
+                }
+            }
+            append("\uEE00").append(katakana)
         }
-        sb.append("\uEE00").append(katakana)
-        return sb.toString()
     }
 
     /**
@@ -273,13 +249,12 @@ class ZenzEngine(private val context: Context?) {
      * @param contextLeft 左文脈
      * @return プロンプト文字列
      */
-    fun formatPrompt(reading: String, contextLeft: String?): String {
-        return if (config.useContext) {
+    fun formatPrompt(reading: String, contextLeft: String?): String =
+        if (config.useContext) {
             formatZenzV3Prompt(reading, contextLeft, "")
         } else {
             formatZenzV3Prompt(reading, "", "")
         }
-    }
 
     /**
      * バックグラウンドスレッドで非同期にかな漢字変換を実行します。
@@ -297,29 +272,13 @@ class ZenzEngine(private val context: Context?) {
         executor.execute { convertSyncInternal(reading, contextLeft, listener) }
     }
 
-    private fun containsStopToken(text: String?): Boolean {
-        if (text.isNullOrEmpty()) {
-            return false
-        }
-        for (c in text) {
-            if (c in '\uEE00'..'\uEEFF' || c == '\uFFFD') {
-                return true
-            }
-        }
-        return false
-    }
+    private fun containsStopToken(text: String?): Boolean =
+        text?.any { it in '\uEE00'..'\uEEFF' || it == '\uFFFD' } == true
 
     private fun trimStopToken(text: String?): String {
-        if (text.isNullOrEmpty()) {
-            return ""
-        }
-        for (i in text.indices) {
-            val c = text[i]
-            if (c in '\uEE00'..'\uEEFF' || c == '\uFFFD') {
-                return text.substring(0, i)
-            }
-        }
-        return text
+        if (text.isNullOrEmpty()) return ""
+        val stopIndex = text.indexOfFirst { it in '\uEE00'..'\uEEFF' || it == '\uFFFD' }
+        return if (stopIndex >= 0) text.substring(0, stopIndex) else text
     }
 
     /**
@@ -333,9 +292,7 @@ class ZenzEngine(private val context: Context?) {
             val maxTokens = config.maxTokens
             val promptTokens = preparePromptTokens(prompt, maxTokens) ?: return
 
-            if (!evaluatePromptWithPrefixCache(promptTokens)) {
-                return
-            }
+            if (!evaluatePromptWithPrefixCache(promptTokens)) return
 
             val genStartPos = prepareGenerationStartPos(promptTokens.size)
             val addedSurfaces = generateBranchCandidates(reading, genStartPos, maxTokens, listener)
@@ -346,15 +303,11 @@ class ZenzEngine(private val context: Context?) {
             emitFallbackCandidates(reading, addedSurfaces, listener)
         } catch (e: Exception) {
             Log.e(TAG, "Error during Zenz conversion", e)
-            if (listener != null) {
-                mainHandler.post { listener.onError(e) }
-            }
+            listener?.let { mainHandler.post { it.onError(e) } }
         } finally {
             Log.i(TAG, "[ZENZ COMPLETE]")
             Log.i(TAG, "============================================================")
-            if (listener != null) {
-                mainHandler.post { listener.onConversionComplete() }
-            }
+            listener?.let { mainHandler.post { it.onConversionComplete() } }
         }
     }
 
@@ -374,7 +327,7 @@ class ZenzEngine(private val context: Context?) {
 
         val nCtx = native.nativeGetCtxSize()
         if (promptTokens.size > nCtx - maxTokens - 1) {
-            val newLen = maxOf(1, nCtx - maxTokens - 1)
+            val newLen = (nCtx - maxTokens - 1).coerceAtLeast(1)
             return promptTokens.copyOf(newLen)
         }
         return promptTokens
@@ -416,16 +369,16 @@ class ZenzEngine(private val context: Context?) {
     }
 
     private fun prepareGenerationStartPos(promptLen: Int): Int {
-        var outputStartTokens = native.nativeTokenize("\uEE01", false)
-        if (outputStartTokens == null || outputStartTokens.isEmpty()) {
-            outputStartTokens = native.nativeTokenize("\uEE01", true)
-        }
+        val outputStartTokens = native.nativeTokenize("\uEE01", false)
+            ?.takeIf { it.isNotEmpty() }
+            ?: native.nativeTokenize("\uEE01", true)
 
-        var outputStartLen = 0
-        if (outputStartTokens != null && outputStartTokens.isNotEmpty()) {
-            if (native.nativeEvalTokens(outputStartTokens, promptLen, outputStartTokens.size)) {
-                outputStartLen = outputStartTokens.size
-            }
+        val outputStartLen = if (outputStartTokens != null && outputStartTokens.isNotEmpty() &&
+            native.nativeEvalTokens(outputStartTokens, promptLen, outputStartTokens.size)
+        ) {
+            outputStartTokens.size
+        } else {
+            0
         }
 
         return promptLen + outputStartLen
@@ -437,19 +390,13 @@ class ZenzEngine(private val context: Context?) {
         maxTokens: Int,
         listener: ZenzListener?
     ): MutableSet<String> {
-        val addedSurfaces = HashSet<String>()
-        val maxCandidates = config.maxCandidates
-        val topTokens = native.nativeSampleTopKTokens(maxCandidates)
-        if (topTokens == null || topTokens.isEmpty()) {
-            return addedSurfaces
-        }
+        val addedSurfaces = mutableSetOf<String>()
+        val topTokens = native.nativeSampleTopKTokens(config.maxCandidates)
+        if (topTokens == null || topTokens.isEmpty()) return addedSurfaces
 
         val eosToken = native.nativeGetEosToken()
-        for (branch in topTokens.indices) {
-            val firstToken = topTokens[branch]
-            if (firstToken < 0 || firstToken == eosToken) {
-                continue
-            }
+        for ((branch, firstToken) in topTokens.withIndex()) {
+            if (firstToken < 0 || firstToken == eosToken) continue
 
             if (branch > 0) {
                 native.nativeClearKvCacheAfter(genStartPos)
@@ -457,9 +404,7 @@ class ZenzEngine(private val context: Context?) {
 
             val rawText = generateSingleBranchText(firstToken, genStartPos, maxTokens, eosToken)
             val surfaceResult = sanitizeText(trimStopToken(rawText))
-            if (surfaceResult.isEmpty()) {
-                continue
-            }
+            if (surfaceResult.isEmpty()) continue
 
             if (addedSurfaces.add(surfaceResult)) {
                 val zenzCandidate = ZenzCandidate(reading, surfaceResult)
@@ -477,9 +422,7 @@ class ZenzEngine(private val context: Context?) {
         addedSurfaces: MutableSet<String>,
         listener: ZenzListener?
     ) {
-        if (reading.isNullOrEmpty()) {
-            return
-        }
+        if (reading.isNullOrEmpty()) return
 
         if (addedSurfaces.add(reading)) {
             postCandidate(listener, ZenzCandidate(reading, reading))
@@ -492,9 +435,7 @@ class ZenzEngine(private val context: Context?) {
     }
 
     private fun postCandidate(listener: ZenzListener?, candidate: ZenzCandidate) {
-        if (listener != null) {
-            mainHandler.post { listener.onCandidateAvailable(candidate) }
-        }
+        listener?.let { mainHandler.post { it.onCandidateAvailable(candidate) } }
     }
 
     private fun generateSingleBranchText(
@@ -505,9 +446,8 @@ class ZenzEngine(private val context: Context?) {
     ): String {
         val outputStream = ByteArrayOutputStream()
 
-        val firstBytes = native.nativeTokenToPiece(firstToken)
-        if (firstBytes != null && firstBytes.isNotEmpty()) {
-            outputStream.write(firstBytes, 0, firstBytes.size)
+        native.nativeTokenToPiece(firstToken)?.takeIf { it.isNotEmpty() }?.let {
+            outputStream.write(it, 0, it.size)
         }
 
         var currPos = genStartPos
@@ -521,22 +461,14 @@ class ZenzEngine(private val context: Context?) {
 
         for (i in 1 until maxTokens) {
             val currToken = native.nativeSampleToken(temp, topK, topP)
-            if (currToken < 0 || currToken == eosToken) {
-                break
-            }
+            if (currToken < 0 || currToken == eosToken) break
 
             val pieceBytes = native.nativeTokenToPiece(currToken)
             if (pieceBytes != null && pieceBytes.isNotEmpty()) {
                 outputStream.write(pieceBytes, 0, pieceBytes.size)
-
-                val currentStr = outputStream.toString()
-                if (containsStopToken(currentStr)) {
-                    break
-                }
+                if (containsStopToken(outputStream.toString())) break
             }
-            if (!native.nativeEvalTokens(intArrayOf(currToken), currPos++, 1)) {
-                break
-            }
+            if (!native.nativeEvalTokens(intArrayOf(currToken), currPos++, 1)) break
         }
 
         return outputStream.toString()
@@ -551,10 +483,7 @@ class ZenzEngine(private val context: Context?) {
             } catch (e: Exception) {
                 Log.e(TAG, "Error closing", e)
             } finally {
-                loadedModelPath = ""
-                loadedThreads = -1
-                loadedCtxSize = -1
-                loadedGpuLayers = -1
+                resetLoadedState()
                 lastPromptTokens = null
             }
         }
@@ -562,8 +491,9 @@ class ZenzEngine(private val context: Context?) {
 
     companion object {
         private const val TAG = "ZenzEngine"
+        private val CONTROL_WHITESPACE_REGEX = Regex("[\\r\\n\\t]")
+        private val LEADING_ASCII_REGEX = Regex("^[a-zA-Z]+")
 
-        @JvmStatic
         val isLibraryLoaded: Boolean
             get() = ZenzNative.isLibraryLoaded
 
@@ -574,11 +504,8 @@ class ZenzEngine(private val context: Context?) {
          * @param assetFileName assets内のモデルファイル名
          * @return 抽出準備されたモデルファイルの絶対パス (失敗時 null)
          */
-        @JvmStatic
         fun prepareModelFileFromAssets(context: Context?, assetFileName: String?): String? {
-            if (context == null || assetFileName.isNullOrEmpty()) {
-                return null
-            }
+            if (context == null || assetFileName.isNullOrEmpty()) return null
 
             val targetFile = File(context.filesDir, assetFileName)
             if (targetFile.exists() && targetFile.length() > 0) {
@@ -588,11 +515,7 @@ class ZenzEngine(private val context: Context?) {
             return try {
                 context.assets.open(assetFileName).use { input ->
                     FileOutputStream(targetFile).use { output ->
-                        val buffer = ByteArray(8192)
-                        var read: Int
-                        while (input.read(buffer).also { read = it } != -1) {
-                            output.write(buffer, 0, read)
-                        }
+                        input.copyTo(output, bufferSize = 8192)
                         output.flush()
                     }
                 }
@@ -614,21 +537,17 @@ class ZenzEngine(private val context: Context?) {
          * @param text 変換対象テキスト
          * @return 可視タグ化された文字列
          */
-        @JvmStatic
         fun formatVisibleText(text: String?): String {
-            if (text.isNullOrEmpty()) {
-                return ""
-            }
-
-            val sb = StringBuilder()
-            for (c in text) {
-                if (c in '\uEE00'..'\uEEFF') {
-                    sb.append(String.format(Locale.US, "<U+%04X>", c.code))
-                } else {
-                    sb.append(c)
+            if (text.isNullOrEmpty()) return ""
+            return buildString {
+                for (c in text) {
+                    if (c in '\uEE00'..'\uEEFF') {
+                        append(String.format(Locale.US, "<U+%04X>", c.code))
+                    } else {
+                        append(c)
+                    }
                 }
             }
-            return sb.toString()
         }
 
         /**
@@ -637,33 +556,19 @@ class ZenzEngine(private val context: Context?) {
          * @param text クリーニング対象テキスト
          * @return 無害化されたクリーンな文字列
          */
-        @JvmStatic
         fun sanitizeText(text: String?): String {
-            if (text.isNullOrEmpty()) {
-                return ""
-            }
-
-            val sb = StringBuilder()
-            for (c in text) {
-                // Zenz特殊タグ (0xEE00〜0xEEFF) を除外
-                if (c in '\uEE00'..'\uEEFF') {
-                    continue
+            if (text.isNullOrEmpty()) return ""
+            return buildString {
+                for (c in text) {
+                    // Zenz特殊タグ (0xEE00〜0xEEFF) を除外
+                    if (c in '\uEE00'..'\uEEFF') continue
+                    // \uFFFD (文字化け/置換文字) を除外
+                    if (c == '\uFFFD') continue
+                    // 非標準制御文字 (改行・タブ以外の0x00〜0x1F) を除外
+                    if (c.code < 0x20 && c != '\t' && c != '\n' && c != '\r') continue
+                    append(c)
                 }
-
-                // \uFFFD (文字化け/置換文字) を除外
-                if (c == '\uFFFD') {
-                    continue
-                }
-
-                // 非標準制御文字 (改行・タブ以外の0x00〜0x1F) を除外
-                if (c.code < 0x20 && c != '\t' && c != '\n' && c != '\r') {
-                    continue
-                }
-
-                sb.append(c)
-            }
-
-            return sb.toString().trim()
+            }.trim()
         }
 
         /**
@@ -672,13 +577,8 @@ class ZenzEngine(private val context: Context?) {
          * @param ch 変換対象のひらがな
          * @return 対応するカタカナ。範囲外なら元の文字。
          */
-        private fun toWideKatakana(ch: Char): Char {
-            return if (ch in 'ぁ'..'ゖ') {
-                (ch.code - 'ぁ'.code + 'ァ'.code).toChar()
-            } else {
-                ch
-            }
-        }
+        private fun toWideKatakana(ch: Char): Char =
+            if (ch in 'ぁ'..'ゖ') (ch.code - 'ぁ'.code + 'ァ'.code).toChar() else ch
 
         /**
          * 文字列内のすべてのひらがなをカタカナに変換します。
@@ -686,12 +586,10 @@ class ZenzEngine(private val context: Context?) {
          * @param cs 変換対象の文字列
          * @return カタカナ変換後の文字列
          */
-        private fun toWideKatakana(cs: CharSequence): String {
-            val sb = StringBuilder(cs.length)
-            for (i in 0 until cs.length) {
-                sb.append(toWideKatakana(cs[i]))
+        private fun toWideKatakana(cs: CharSequence): String = buildString(cs.length) {
+            for (c in cs) {
+                append(toWideKatakana(c))
             }
-            return sb.toString()
         }
     }
 }

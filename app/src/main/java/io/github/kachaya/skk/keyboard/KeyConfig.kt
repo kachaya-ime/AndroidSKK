@@ -9,29 +9,27 @@ import java.util.Locale
  * 1つのキーの定義（ラベルとウェイト）を保持するクラスです。
  * 通常・シフト・記号などの各レイアウトは、このオブジェクトの独立したリストとして構成されます。
  */
-class KeyConfig @JvmOverloads constructor(
-    @JvmField var label: String,
-    @JvmField var weight: Float = 1.0f,
-    @JvmField var code: Int = CODE_NONE
+data class KeyConfig(
+    var label: String = "",
+    var weight: Float = 1.0f,
+    var code: Int = CODE_NONE
 ) {
 
     /** 機能キーのコンストラクタ（ウェイト 1.0 / ウェイト指定） */
-    @JvmOverloads
     constructor(code: Int, weight: Float = 1.0f) : this(getDefaultLabel(code), weight, code)
 
     /**
      * このキーが長押しによるリピート入力（連打）に対応しているかどうかを判定します。
-     *
-     * @return リピート入力対応キーなら true
      */
-    fun isRepeatable(): Boolean = when (code) {
-        CODE_BACKSPACE,
-        CODE_LEFT,
-        CODE_RIGHT,
-        CODE_UP,
-        CODE_DOWN -> true
-        else -> false
-    }
+    val isRepeatable: Boolean
+        get() = when (code) {
+            CODE_BACKSPACE,
+            CODE_LEFT,
+            CODE_RIGHT,
+            CODE_UP,
+            CODE_DOWN -> true
+            else -> false
+        }
 
     override fun toString(): String {
         val obj = JSONObject()
@@ -71,7 +69,6 @@ class KeyConfig @JvmOverloads constructor(
         const val CODE_ESC = 18
 
         /** ファイル保存用の識別名に変換します */
-        @JvmStatic
         fun codeToString(code: Int): String? = when (code) {
             CODE_SHIFT -> "SHIFT"
             CODE_ENTER -> "ENTER"
@@ -91,11 +88,8 @@ class KeyConfig @JvmOverloads constructor(
         }
 
         /** 識別名からコードに変換します（大文字小文字を区別しません） */
-        @JvmStatic
         fun stringToCode(s: String?): Int {
-            if (s.isNullOrEmpty()) {
-                return CODE_NONE
-            }
+            if (s.isNullOrEmpty()) return CODE_NONE
             return when (s.uppercase(Locale.ROOT)) {
                 "SHIFT" -> CODE_SHIFT
                 "ENTER" -> CODE_ENTER
@@ -116,7 +110,6 @@ class KeyConfig @JvmOverloads constructor(
         }
 
         /** 各機能のデフォルトの表示ラベルを返します */
-        @JvmStatic
         fun getDefaultLabel(code: Int): String = when (code) {
             CODE_SPACE -> "⌴"
             CODE_ENTER -> "⏎"
@@ -143,36 +136,28 @@ class KeyConfig @JvmOverloads constructor(
          * @param layout 変換対象のレイアウト配列
          * @return JSON 文字列
          */
-        @JvmStatic
-        fun layoutToJsonString(layout: Array<Array<KeyConfig>>): String {
-            val sb = StringBuilder()
-            sb.append("[\n")
-            for (i in layout.indices) {
-                sb.append("    [\n")
-                for (j in layout[i].indices) {
-                    val config = layout[i][j]
+        fun layoutToJsonString(layout: Array<Array<KeyConfig>>): String = buildString {
+            append("[\n")
+            layout.forEachIndexed { i, row ->
+                append("    [\n")
+                row.forEachIndexed { j, config ->
                     val escapedLabel = config.label.replace("\\", "\\\\").replace("\"", "\\\"")
-                    sb.append("      { \"label\": \"").append(escapedLabel).append("\"")
+                    append("      { \"label\": \"").append(escapedLabel).append("\"")
                     if (config.code != CODE_NONE) {
-                        sb.append(", \"code\": \"").append(codeToString(config.code)).append("\"")
+                        append(", \"code\": \"").append(codeToString(config.code)).append("\"")
                     }
                     if (config.weight != 1.0f) {
-                        sb.append(", \"weight\": ").append(config.weight)
+                        append(", \"weight\": ").append(config.weight)
                     }
-                    sb.append(" }")
-                    if (j < layout[i].size - 1) {
-                        sb.append(",")
-                    }
-                    sb.append("\n")
+                    append(" }")
+                    if (j < row.lastIndex) append(",")
+                    append("\n")
                 }
-                sb.append("    ]")
-                if (i < layout.size - 1) {
-                    sb.append(",")
-                }
-                sb.append("\n")
+                append("    ]")
+                if (i < layout.lastIndex) append(",")
+                append("\n")
             }
-            sb.append("  ]")
-            return sb.toString()
+            append("  ]")
         }
 
         /**
@@ -181,23 +166,16 @@ class KeyConfig @JvmOverloads constructor(
          * @param layouts 保存するレイアウトのマップ
          * @return JSON 文字列
          */
-        @JvmStatic
-        fun backupToJsonString(layouts: Map<String, Array<Array<KeyConfig>>>): String {
-            val sb = StringBuilder()
-            sb.append("{\n")
-            val keys = layouts.keys.toList()
-            for (i in keys.indices) {
-                val key = keys[i]
-                sb.append("  \"").append(key).append("\": ")
-                val layout = layouts[key] ?: emptyArray()
-                sb.append(layoutToJsonString(layout))
-                if (i < keys.size - 1) {
-                    sb.append(",")
-                }
-                sb.append("\n")
+        fun backupToJsonString(layouts: Map<String, Array<Array<KeyConfig>>>): String = buildString {
+            append("{\n")
+            val entries = layouts.entries.toList()
+            entries.forEachIndexed { i, (key, layout) ->
+                append("  \"").append(key).append("\": ")
+                append(layoutToJsonString(layout))
+                if (i < entries.lastIndex) append(",")
+                append("\n")
             }
-            sb.append("}")
-            return sb.toString()
+            append("}")
         }
 
         /**
@@ -208,37 +186,23 @@ class KeyConfig @JvmOverloads constructor(
          * @param s パース対象の JSON 文字列
          * @return 復元された KeyConfig[][] 配列
          */
-        @JvmStatic
         fun layoutFromAnyString(s: String?): Array<Array<KeyConfig>> {
-            if (s.isNullOrEmpty()) {
-                return emptyArray()
-            }
+            if (s.isNullOrEmpty()) return emptyArray()
 
             return try {
                 var json = JSONArray(s)
                 if (json.length() > 0 && json.optJSONObject(0) != null) {
                     // 1次元配列（1行のみ）の場合、2次元配列に包み直す
-                    val wrapper = JSONArray()
-                    wrapper.put(json)
-                    json = wrapper
+                    json = JSONArray().apply { put(json) }
                 }
-                val rowCount = json.length()
-                Array(rowCount) { i ->
-                    val jsonRow = json.optJSONArray(i)
-                    if (jsonRow == null) {
-                        emptyArray()
-                    } else {
-                        Array(jsonRow.length()) { j ->
-                            val obj = jsonRow.optJSONObject(j)
-                            if (obj == null) {
-                                KeyConfig("")
-                            } else {
-                                val label = obj.optString("label", "")
-                                val weight = obj.optDouble("weight", 1.0).toFloat()
-                                val code = if (obj.has("code")) stringToCode(obj.getString("code")) else CODE_NONE
-                                KeyConfig(label, weight, code)
-                            }
-                        }
+                Array(json.length()) { i ->
+                    val jsonRow = json.optJSONArray(i) ?: return@Array emptyArray()
+                    Array(jsonRow.length()) { j ->
+                        val obj = jsonRow.optJSONObject(j) ?: return@Array KeyConfig("")
+                        val label = obj.optString("label", "")
+                        val weight = obj.optDouble("weight", 1.0).toFloat()
+                        val code = if (obj.has("code")) stringToCode(obj.getString("code")) else CODE_NONE
+                        KeyConfig(label, weight, code)
                     }
                 }
             } catch (_: JSONException) {
@@ -253,17 +217,14 @@ class KeyConfig @JvmOverloads constructor(
          * @param s 単一キーの JSON 文字列
          * @return KeyConfig インスタンス
          */
-        @JvmStatic
-        fun fromString(s: String): KeyConfig {
-            return try {
-                val obj = JSONObject(s)
-                val label = obj.optString("label", "")
-                val weight = obj.optDouble("weight", 1.0).toFloat()
-                val code = if (obj.has("code")) stringToCode(obj.getString("code")) else CODE_NONE
-                KeyConfig(label, weight, code)
-            } catch (_: Exception) {
-                KeyConfig("", 1.0f)
-            }
+        fun fromString(s: String): KeyConfig = try {
+            val obj = JSONObject(s)
+            val label = obj.optString("label", "")
+            val weight = obj.optDouble("weight", 1.0).toFloat()
+            val code = if (obj.has("code")) stringToCode(obj.getString("code")) else CODE_NONE
+            KeyConfig(label, weight, code)
+        } catch (_: Exception) {
+            KeyConfig("", 1.0f)
         }
     }
 }

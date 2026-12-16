@@ -46,106 +46,85 @@ import kotlin.math.min
  */
 class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceChangeListener {
 
-    /** ツールチップ消去用のタイマー制御ハンドラ。 */
-    private val mHideHandler = Handler(Looper.getMainLooper())
+    private val hideHandler = Handler(Looper.getMainLooper())
+    private val forwardedCtrlKeys = mutableSetOf<Int>()
 
-    /** システムに転送中の Ctrl キーコードセット。 */
-    private val mForwardedCtrlKeys = HashSet<Int>()
-
-    /** 変換エンジン。状態遷移やローマ字かな変換のメインロジックを保持します。 */
-    private var mEngine: SKKEngine? = null
-
-    /** 辞書管理マネージャ。システム辞書およびユーザー辞書へのアクセスを提供します。 */
-    private var mDictionary: Dictionary? = null
-
-    /** ソフトウェアキーボードおよび変換候補を表示するビュー。 */
-    private var mInputView: InputView? = null
-
-    /** 共有設定の参照。リスナーがガベージコレクションされないよう強参照で保持します。 */
-    private var mPrefs: SharedPreferences? = null
+    private var engine: SKKEngine? = null
+    private var dictionary: Dictionary? = null
+    private var inputView: InputView? = null
+    private var prefs: SharedPreferences? = null
 
     // 設定項目
-    /** URI 入力などの特定のフィールドで自動的に英字モードに切り替える設定。 */
-    private var mAutoAsciiMode = false
+    private var autoAsciiMode = false
+    private var sandS = false
+    private var keyToggleEnJp: PhysicalKeyBinding? = null
+    private var keyJapaneseMode: PhysicalKeyBinding? = null
+    private var keyEnglishMode: PhysicalKeyBinding? = null
+    private var tooltipDuration = 1000
+    private var tooltipPosition = "top"
+    private var startupMode = "japanese"
 
-    /** SandS (Space and Shift) 機能を有効にする設定。 */
-    private var mSandS = false
-    private var mKeyToggleEnJp: PhysicalKeyBinding? = null
-    private var mKeyJapaneseMode: PhysicalKeyBinding? = null
-    private var mKeyEnglishMode: PhysicalKeyBinding? = null
-
-    /** モード切替時にカーソル付近にツールチップを表示する時間（ミリ秒）。0 の場合は非表示。 */
-    private var mTooltipDuration = 1000
-
-    /** ツールチップ表示位置（"top" または "bottom"）。 */
-    private var mTooltipPosition = "top"
-
-    /** 起動時の入力モード（"japanese" または "english"）。 */
-    private var mStartupMode = "japanese"
-
-    /** 現在のエディタが TYPE_NULL（入力を受け付けない）かどうか。 */
-    private var mIsInputTypeNull = false
-
-    /** カーソルが画面上で不可視状態かどうか（位置計算に使用）。 */
-    private var mIsCursorInvisible = false
-
-    /** ステータスバーにモードアイコンを表示するかどうか。 */
-    private var mShowStatusBarIcon = true
-
-    /**
-     * onKeyDown() で Enter キーを消費したかどうかのフラグ。
-     * システムへのイベント波及を制御するために使用します。
-     */
+    private var isInputTypeNull = false
+    private var showStatusBarIcon = true
     private var isEnterUsed = false
+    private var spacePressed = false
+    private var sandSUsed = false
+    private var hasComposingText = false
 
-    /** SandS 用：現在スペースキーが物理的に押下されているかどうか。 */
-    private var mSpacePressed = false
-
-    /** SandS 用：スペースキーが他の文字入力と組み合わせて（Shiftとして）使用されたかどうか。 */
-    private var mSandSUsed = false
-
-    /** 現在 InputConnection 経由で Composing Text（未確定文字列）を設定中かどうか。 */
-    private var mHasComposingText = false
-
-    /** スクリーン座標系でのキャレットの X 座標。 */
-    private var mCursorHorizontal = 0f
+    private var cursorHorizontal = 0f
 
     /** スクリーン座標系でのキャレットの上端 Y 座標。 */
-    private var mCursorTop = 0f
+    var cursorTop = 0f
+        private set
 
     /** スクリーン座標系でのキャレットの下端 Y 座標。 */
-    private var mCursorBottom = 0f
+    var cursorBottom = 0f
+        private set
 
-    /** UI（ツールチップ）の更新リクエストがあるかどうか。 */
-    private var mNeedsTooltipUpdate = false
+    /** カーソルが画面上で不可視状態かどうか。 */
+    var isCursorInvisible = false
+        private set
 
-    /** 単語登録セッション中かどうか。 */
-    private var mIsRegistering = false
+    private var needsTooltipUpdate = false
+    private var isRegistering = false
+    private var tooltipPopup: PopupWindow? = null
+    private var helpPopup: PopupWindow? = null
 
-    /** ツールチップ表示用のポップアップ。 */
-    private var mTooltipPopup: PopupWindow? = null
-
-    /** ストローク入力ヘルプ表示用のポップアップ。 */
-    private var mHelpPopup: PopupWindow? = null
-
-    /** ツールチップを閉じる実行タスク。 */
-    private val mHideRunnable = Runnable {
-        if (!mIsRegistering && mTooltipPopup != null) {
-            try {
-                mTooltipPopup?.dismiss()
-            } catch (_: Exception) {
-            }
+    private val hideRunnable = Runnable {
+        if (!isRegistering) {
+            tooltipPopup?.let { runCatching { it.dismiss() } }
         }
     }
 
-    /** ウィンドウ表示時のツールチップ表示遅延用タスク。 */
-    private val mShowTooltipRunnable = Runnable { requestUIUpdate() }
+    private val showTooltipRunnable = Runnable { requestUIUpdate() }
 
-    /**
-     * デバッグビルド時のみログを出力する内部ユーティリティです。
-     *
-     * @param msg ログメッセージ
-     */
+    /** 現在選択中の候補インデックス。 */
+    var candidateIndex: Int
+        get() = engine?.candidateIndex ?: 0
+        set(value) {
+            engine?.candidateIndex = value
+        }
+
+    /** 現在のキーボードタイプに応じたフローティング候補表示が有効かどうか。 */
+    val isFloatingCandidateEnabled: Boolean
+        get() {
+            val sp = PreferenceManager.getDefaultSharedPreferences(this)
+            val isPhysical = hasHardwareKeyboardConnected()
+            val type = sp.getString(PrefKeys.KEYBOARD_TYPE, PrefKeys.KEYBOARD_TYPE_QWERTY)
+                ?: PrefKeys.KEYBOARD_TYPE_QWERTY
+            val key = "floating_candidate_${if (isPhysical) "physical_" else ""}$type"
+
+            val defaultVal = isPhysical ||
+                type == PrefKeys.KEYBOARD_TYPE_STROKE ||
+                type == PrefKeys.KEYBOARD_TYPE_SYMBOLS ||
+                type == PrefKeys.KEYBOARD_TYPE_NONE
+
+            return sp.getBoolean(key, defaultVal)
+        }
+
+    private val isInputDisabled: Boolean
+        get() = isInputTypeNull || currentInputConnection == null
+
     private fun logI(msg: String) {
         if (BuildConfig.DEBUG) {
             Log.i(javaClass.simpleName, msg)
@@ -158,84 +137,47 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
         }
     }
 
-    /**
-     * システムの設定（画面の向きやダークモード状態等）が変更されたときに呼び出されます。
-     */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        mEngine?.let {
+        engine?.let {
             it.updateColors()
             requestUIUpdate()
         }
-        mInputView = null
+        inputView = null
         setInputView(onCreateInputView())
-        mTooltipPopup?.let { popup ->
-            if (popup.isShowing) {
-                try {
-                    popup.dismiss()
-                } catch (_: Exception) {
-                }
-                mTooltipPopup = null
-            }
+        tooltipPopup?.takeIf { it.isShowing }?.let { popup ->
+            runCatching { popup.dismiss() }
+            tooltipPopup = null
         }
     }
 
-    /**
-     * サービスの生成時に呼び出されます。
-     * 初期設定の適用、変換エンジン、辞書の初期化、および設定変更リスナーの登録を行います。
-     */
     override fun onCreate() {
         logI("onCreate()")
         super.onCreate()
 
-        // 初期設定の一括適用
         setupDefaultPreferences(this)
 
-        mPrefs = PreferenceManager.getDefaultSharedPreferences(this)
-        val dictionary = Dictionary(this)
-        mDictionary = dictionary
-        mEngine = SKKEngine(this, dictionary)
+        prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val dict = Dictionary(this)
+        dictionary = dict
+        engine = SKKEngine(this, dict)
 
-        // 設定の初期読み込み
         readPrefs()
-        // 設定変更をリアルタイムに検知するために登録
-        mPrefs?.registerOnSharedPreferenceChangeListener(this)
+        prefs?.registerOnSharedPreferenceChangeListener(this)
     }
 
-    /**
-     * 画面の向きの変更など、UI 構成が変更された際に呼び出されます。
-     */
     override fun onInitializeInterface() {
         logI("onInitializeInterface()")
         super.onInitializeInterface()
     }
 
-    /**
-     * 入力ビュー（キーボード UI）を生成します。
-     * システムが UI を必要としたタイミングで呼び出されます。
-     *
-     * @return 生成された [InputView] インスタンス
-     */
     override fun onCreateInputView(): View {
         logI("onCreateInputView()")
-        var inputView = mInputView
-        if (inputView == null) {
-            inputView = InputView(this, getThemedContext(this))
-            mInputView = inputView
-        } else {
-            // クラッシュ防止: 既に親がいる場合は古い親から切り離す
-            (inputView.parent as? ViewGroup)?.removeView(inputView)
-        }
-        return inputView
+        val view = inputView ?: InputView(this, getThemedContext(this)).also { inputView = it }
+        (view.parent as? ViewGroup)?.removeView(view)
+        return view
     }
 
-    /**
-     * エディタへの入力が開始（または再開）される際に呼び出されます。
-     * エディタの属性に応じた初期モードの設定や、カーソル監視のリクエスト、UI の初期状態設定を行います。
-     *
-     * @param attribute  エディタの属性情報
-     * @param restarting 入力が再開された場合は true
-     */
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         logI("onStartInput: Cursor Start=${attribute.initialSelStart}, Cursor End=${attribute.initialSelEnd}")
         logI("onStartInput: restarting=$restarting")
@@ -243,34 +185,28 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
 
         readPrefs()
 
-        // 状態のリセット。新しいセッション開始時はカーソル位置不明として扱う
         resetCursorState()
-        mNeedsTooltipUpdate = false
+        needsTooltipUpdate = false
 
-        // カーソル情報のリアルタイム監視をリクエスト (即時通知も含める)
-        val ic = currentInputConnection
-        if (ic != null) {
-            ic.requestCursorUpdates(InputConnection.CURSOR_UPDATE_IMMEDIATE or InputConnection.CURSOR_UPDATE_MONITOR)
-        } else {
-            logW("InputConnection is null")
+        currentInputConnection?.requestCursorUpdates(
+            InputConnection.CURSOR_UPDATE_IMMEDIATE or InputConnection.CURSOR_UPDATE_MONITOR
+        ) ?: logW("InputConnection is null")
+
+        if (sandS) {
+            spacePressed = false
+            sandSUsed = false
         }
 
-        if (mSandS) {
-            mSpacePressed = false
-            mSandSUsed = false
-        }
-
-        mIsInputTypeNull = (attribute.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_NULL
+        isInputTypeNull = (attribute.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_NULL
 
         if (!restarting) {
-            mHasComposingText = false
-            mEngine?.resetOnStartInput()
+            hasComposingText = false
+            engine?.resetOnStartInput()
 
-            // 入力タイプに応じた初期モード判定
             when (attribute.inputType and InputType.TYPE_MASK_CLASS) {
                 InputType.TYPE_CLASS_NUMBER,
                 InputType.TYPE_CLASS_DATETIME,
-                InputType.TYPE_CLASS_PHONE -> mEngine?.toASCIIMode()
+                InputType.TYPE_CLASS_PHONE -> engine?.toASCIIMode()
                 InputType.TYPE_CLASS_TEXT -> {
                     when (attribute.inputType and InputType.TYPE_MASK_VARIATION) {
                         InputType.TYPE_TEXT_VARIATION_PASSWORD,
@@ -278,43 +214,21 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
                         InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
                         InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
                         InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
-                        InputType.TYPE_TEXT_VARIATION_FILTER -> mEngine?.toASCIIMode()
-                        InputType.TYPE_TEXT_VARIATION_URI -> {
-                            if (mAutoAsciiMode || "english" == mStartupMode) {
-                                mEngine?.toASCIIMode()
-                            } else {
-                                mEngine?.changeMode(SKKModeFullHiragana.INSTANCE, false)
-                            }
-                        }
-                        else -> {
-                            if ("english" == mStartupMode) {
-                                mEngine?.toASCIIMode()
-                            } else {
-                                mEngine?.changeMode(SKKModeFullHiragana.INSTANCE, false)
-                            }
-                        }
+                        InputType.TYPE_TEXT_VARIATION_FILTER -> engine?.toASCIIMode()
+                        InputType.TYPE_TEXT_VARIATION_URI -> applyInitialMode(forceAscii = autoAsciiMode)
+                        else -> applyInitialMode(forceAscii = false)
                     }
                 }
                 InputType.TYPE_NULL -> Unit
-                else -> {
-                    if ("english" == mStartupMode) {
-                        mEngine?.toASCIIMode()
-                    } else {
-                        mEngine?.changeMode(SKKModeFullHiragana.INSTANCE, false)
-                    }
-                }
+                else -> applyInitialMode(forceAscii = false)
             }
         } else {
             logI("onStartInput: restarting session, preserving state.")
         }
 
-        // 開始時に強制的に状態をチェックしてUIを更新（カーソル不可視ならアイコンを隠す）
         updateStatusIcon()
-
-        // 画面キーボードの表示状態をシステムに要求
         updateInputViewShown()
-        if (!mIsInputTypeNull) {
-            // IME切り替え時などの消失防止のため明示的に表示要求
+        if (!isInputTypeNull) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 requestShowSelf(0)
             } else {
@@ -322,101 +236,69 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
                 showWindow(true)
             }
         } else {
-            // 入力不可フィールドでは非表示を要求
             requestHideSelf(0)
         }
     }
 
-    /**
-     * 入力ビューが表示される直前に呼び出されます。
-     *
-     * @param editorInfo エディタの情報
-     * @param restarting 再起動かどうか
-     */
+    private fun applyInitialMode(forceAscii: Boolean) {
+        if (forceAscii || "english" == startupMode) {
+            engine?.toASCIIMode()
+        } else {
+            engine?.changeMode(SKKModeFullHiragana, false)
+        }
+    }
+
     override fun onStartInputView(editorInfo: EditorInfo, restarting: Boolean) {
         logI("onStartInputView: restarting=$restarting")
         super.onStartInputView(editorInfo, restarting)
-        mInputView?.let { inputView ->
-            // 表示される前に最新の設定（ファイルからのレイアウト等）を確実に読み込む
-            inputView.readPrefs()
-            inputView.doStartInputView(editorInfo, restarting)
+        inputView?.let { view ->
+            view.readPrefs()
+            view.doStartInputView(editorInfo, restarting)
             if (restarting) {
                 requestUIUpdate()
             }
         }
     }
 
-    /**
-     * 入力ビューが閉じられる際に呼び出されます。
-     *
-     * @param finishingInput 入力を終了するかどうか
-     */
     override fun onFinishInputView(finishingInput: Boolean) {
         logI("onFinishInputView: finishingInput=$finishingInput")
-        // 入力ビューが閉じる際（アニメーション開始前）にステータスUIを隠し、
-        // 予約済みの表示リクエストもキャンセルすることで、ツールチップがキーボードと一緒に流れるのを防ぎます。
         dismissStatusUI()
         super.onFinishInputView(finishingInput)
     }
 
-    /**
-     * 入力セッションが完全に終了する際に呼び出されます。
-     * 候補ビューの非表示化などを行います。
-     */
     override fun onFinishInput() {
         logI("onFinishInput()")
         super.onFinishInput()
         dismissStatusUI()
         hideCandidatesView()
-        // セッション終了時はキーボードを隠す
         requestHideSelf(0)
     }
 
-    /**
-     * 入力ウィンドウが隠れた際に呼び出されます。
-     */
     override fun onWindowHidden() {
         logI("onWindowHidden()")
         super.onWindowHidden()
         dismissStatusUI()
     }
 
-    /**
-     * 入力ウィンドウが表示された際に呼び出されます。
-     * 設定画面から戻った際などの更新を確実にするために、設定を再読み込みします。
-     */
     override fun onWindowShown() {
         logI("onWindowShown()")
         super.onWindowShown()
         readPrefs()
 
-        // システムに最新のカーソル情報を要求
         currentInputConnection?.requestCursorUpdates(
             InputConnection.CURSOR_UPDATE_IMMEDIATE or InputConnection.CURSOR_UPDATE_MONITOR
         )
 
-        // ウィンドウが表示された直後はアニメーション中の可能性があるため、
-        // アニメーション完了を見越して遅延させてから UI 更新を行うことでツールチップの「流れ」を抑制します。
-        mHideHandler.postDelayed(mShowTooltipRunnable, 1000)
+        hideHandler.postDelayed(showTooltipRunnable, 1000)
     }
 
-    /**
-     * IME サービスが破棄される際に呼び出されます。
-     * 辞書の変更を永続化し、リスナーを解除します。
-     */
     override fun onDestroy() {
         logI("onDestroy()")
-        mPrefs?.unregisterOnSharedPreferenceChangeListener(this)
-        mDictionary?.close()
+        prefs?.unregisterOnSharedPreferenceChangeListener(this)
+        dictionary?.close()
         super.onDestroy()
     }
 
-    /**
-     * カーソル位置やテキストの選択状態が変更された際に呼び出されます。
-     *
-     * SKK では通常、[onUpdateCursorAnchorInfo] で詳細な座標情報を取得するため、
-     * このメソッドでは特別なリセット処理は行わず、キャレットの移動に追従した UI 更新の準備のみを行います。
-     */
     override fun onUpdateSelection(
         oldSelStart: Int,
         oldSelEnd: Int,
@@ -426,43 +308,26 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
         candidatesEnd: Int
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        // 位置が変わっただけであれば resetCursorState() は行わず、
-        // onUpdateCursorAnchorInfo での更新を待つ（ちらつき防止のため）
     }
 
-    /**
-     * エディタからカーソルやテキストの矩形情報（CursorAnchorInfo）が通知された際に呼び出されます。
-     *
-     * ステータス表示アイコンやツールチップをキャレット位置に正確に追従させるための座標計算を行います。
-     * カーソルが不可視状態（画面外など）になった場合は、エンジンの状態をリセットし UI を非表示にします。
-     *
-     * @param cursorAnchorInfo エディタから渡される座標およびテキスト構造の情報
-     */
     override fun onUpdateCursorAnchorInfo(cursorAnchorInfo: CursorAnchorInfo?) {
         super.onUpdateCursorAnchorInfo(cursorAnchorInfo)
-        if (cursorAnchorInfo == null) {
-            return
-        }
+        if (cursorAnchorInfo == null) return
 
         val flags = cursorAnchorInfo.insertionMarkerFlags
-        val wasInvisible = mIsCursorInvisible
-        // FLAG_HAS_INVISIBLE_REGION が明示的に設定され、かつ FLAG_HAS_VISIBLE_REGION が設定されていない場合のみ不可視と判定する。
-        // flags == 0 のようにフラグが提供されないアプリ（UpNoteや一部のWebView等）で誤って不可視判定されるのを防止する。
-        mIsCursorInvisible = (flags and CursorAnchorInfo.FLAG_HAS_INVISIBLE_REGION) != 0 &&
+        val wasInvisible = isCursorInvisible
+        isCursorInvisible = (flags and CursorAnchorInfo.FLAG_HAS_INVISIBLE_REGION) != 0 &&
             (flags and CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION) == 0
 
         var horizontal = cursorAnchorInfo.insertionMarkerHorizontal
         var top = cursorAnchorInfo.insertionMarkerTop
         var bottom = cursorAnchorInfo.insertionMarkerBottom
 
-        // InsertionMarker が NaN の場合、CharacterBounds からカーソル座標の取得を試みる
         if (horizontal.isNaN() || top.isNaN() || bottom.isNaN()) {
-            val selStart = cursorAnchorInfo.selectionStart
-            val compStart = cursorAnchorInfo.composingTextStart
-            val charIndex = if (compStart >= 0) compStart else selStart
+            val charIndex = cursorAnchorInfo.composingTextStart.takeIf { it >= 0 }
+                ?: cursorAnchorInfo.selectionStart
             if (charIndex >= 0) {
-                val bounds = cursorAnchorInfo.getCharacterBounds(charIndex)
-                if (bounds != null) {
+                cursorAnchorInfo.getCharacterBounds(charIndex)?.let { bounds ->
                     horizontal = bounds.left
                     top = bounds.top
                     bottom = bounds.bottom
@@ -475,100 +340,62 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
             val points = floatArrayOf(horizontal, top, horizontal, bottom)
             matrix.mapPoints(points)
             if (!points[0].isNaN() && !points[1].isNaN() && !points[3].isNaN()) {
-                mCursorHorizontal = points[0]
-                mCursorTop = points[1]
-                mCursorBottom = points[3]
+                cursorHorizontal = points[0]
+                cursorTop = points[1]
+                cursorBottom = points[3]
             }
         }
 
-        // 視認性が変わった場合はアイコンを更新
-        if (wasInvisible != mIsCursorInvisible) {
+        if (wasInvisible != isCursorInvisible) {
             updateStatusIcon()
         }
 
-        // すでに表示中のツールチップ・候補ポップアップがあれば位置を合わせる
         updateTooltipPosition()
-        mInputView?.updateCandidatePopupPosition()
-
-        // 座標が更新されたので、保留中のツールチップ表示リクエストがあれば実行する
+        inputView?.updateCandidatePopupPosition()
         performTooltipUpdate()
     }
 
-    /**
-     * カーソルに関連する座標情報を初期状態に戻します。
-     * 新しい入力セッションの開始時や、カーソル位置が不明になった際に呼び出されます。
-     */
     private fun resetCursorState() {
-        mCursorHorizontal = 0f
-        mCursorTop = 0f
-        mCursorBottom = 0f
-        mIsCursorInvisible = false
+        cursorHorizontal = 0f
+        cursorTop = 0f
+        cursorBottom = 0f
+        isCursorInvisible = false
     }
 
-    /**
-     * 表示中のツールチップの位置を最新のカーソル座標に合わせて更新します。
-     *
-     * エディタから取得したスクリーン絶対座標を IME ウィンドウの左上角を基準とした相対座標に変換して適用します。
-     * これにより、キーボード（IME ウィンドウ）の表示範囲外であっても、キャレット（入力位置）の直下に正確に配置されます。
-     * カーソルが不可視になった場合はツールチップを非表示にします。
-     */
     private fun updateTooltipPosition() {
-        val popup = mTooltipPopup
-        if (popup == null || !popup.isShowing) {
-            return
-        }
-        // カーソルが不可視になったらツールチップも消す
-        if (mIsCursorInvisible) {
-            try {
-                popup.dismiss()
-            } catch (_: Exception) {
-            }
+        val popup = tooltipPopup?.takeIf { it.isShowing } ?: return
+        if (isCursorInvisible) {
+            runCatching { popup.dismiss() }
             return
         }
 
-        val coords = calculateTooltipScreenCoordinates(popup.contentView)
-        showPopupAtScreenLocation(popup, coords[0], coords[1])
+        val (x, y) = calculateTooltipScreenCoordinates(popup.contentView)
+        showPopupAtScreenLocation(popup, x, y)
     }
 
-    /**
-     * ポップアップコンテンツビュー内の TextView に対してテキストを設定します。
-     */
     private fun setTooltipViewText(popupContentView: View?, text: String) {
         if (popupContentView == null) return
         val tv = popupContentView.findViewById<TextView>(R.id.tooltip_text)
-        if (tv != null) {
-            tv.text = text
-        } else if (popupContentView is TextView) {
-            popupContentView.text = text
+        when {
+            tv != null -> tv.text = text
+            popupContentView is TextView -> popupContentView.text = text
         }
     }
 
     @SuppressLint("DiscouragedApi", "InternalInsetResource")
     private fun getStatusBarHeight(): Int {
-        mInputView?.let { inputView ->
-            val insets = ViewCompat.getRootWindowInsets(inputView)
-            if (insets != null) {
-                val statusBars = insets.getInsets(WindowInsetsCompat.Type.statusBars())
-                if (statusBars.top > 0) {
-                    return statusBars.top
-                }
-            }
+        inputView?.let { view ->
+            ViewCompat.getRootWindowInsets(view)
+                ?.getInsets(WindowInsetsCompat.Type.statusBars())
+                ?.top
+                ?.takeIf { it > 0 }
+                ?.let { return it }
         }
         val resourceId = resources.getIdentifier("status_bar_height", "dimen", "android")
-        if (resourceId > 0) {
-            return resources.getDimensionPixelSize(resourceId)
-        }
-        return 0
+        return if (resourceId > 0) resources.getDimensionPixelSize(resourceId) else 0
     }
 
-    /**
-     * ツールチップの表示位置（スクリーン絶対座標）を計算します。
-     * 上下に十分なスペースがない場合は自動的に位置を反転（Flip）し、画面内に収まるよう調整します。
-     *
-     * @param contentView ツールチップのコンテンツビュー
-     * @return {x, y} スクリーン絶対座標の配列
-     */
-    private fun calculateTooltipScreenCoordinates(contentView: View): IntArray {
+    private fun calculateTooltipScreenCoordinates(contentView: View): Pair<Int, Int> {
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
         contentView.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
@@ -578,33 +405,28 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
         val margin = (2 * density).toInt()
 
         var keyboardTop = screenHeight
-        mInputView?.let { inputView ->
-            if (inputView.isShown) {
-                val loc = IntArray(2)
-                inputView.getLocationOnScreen(loc)
-                if (loc[1] > 0) {
-                    keyboardTop = loc[1]
-                }
-            }
+        inputView?.takeIf { it.isShown }?.let { view ->
+            val loc = IntArray(2)
+            view.getLocationOnScreen(loc)
+            if (loc[1] > 0) keyboardTop = loc[1]
         }
 
-        if ((mCursorTop == 0f && mCursorBottom == 0f) || mCursorTop.isNaN() || mCursorBottom.isNaN()) {
+        if ((cursorTop == 0f && cursorBottom == 0f) || cursorTop.isNaN() || cursorBottom.isNaN()) {
             val statusBarHeight = getStatusBarHeight()
             val targetX = max(0, (screenWidth - popupWidth) / 2)
             val targetY = max(statusBarHeight, keyboardTop - popupHeight - margin)
-            return intArrayOf(targetX, targetY)
+            return targetX to targetY
         }
 
-        var targetX = mCursorHorizontal.toInt() - (popupWidth / 2)
-        // 左右が画面からはみ出さないようクランプ
-        targetX = max(0, min(targetX, screenWidth - popupWidth))
+        val targetX = (cursorHorizontal.toInt() - (popupWidth / 2))
+            .coerceIn(0, max(0, screenWidth - popupWidth))
 
-        val caretTop = min(mCursorTop, mCursorBottom)
-        val caretBottom = max(mCursorTop, mCursorBottom)
-
+        val caretTop = min(cursorTop, cursorBottom)
+        val caretBottom = max(cursorTop, cursorBottom)
         val topY = caretTop.toInt() - popupHeight - margin
         val bottomY = caretBottom.toInt() + margin
-        var targetY = if ("top" == mTooltipPosition) {
+
+        val rawTargetY = if ("top" == tooltipPosition) {
             if (topY < 0 && (bottomY + popupHeight) <= keyboardTop) bottomY else topY
         } else {
             if ((bottomY + popupHeight) > keyboardTop && topY >= 0) topY else bottomY
@@ -612,81 +434,49 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
 
         val statusBarHeight = getStatusBarHeight()
         val maxAllowedY = max(statusBarHeight, keyboardTop - popupHeight)
-        targetY = max(statusBarHeight, min(targetY, maxAllowedY))
+        val targetY = rawTargetY.coerceIn(statusBarHeight, maxAllowedY)
 
-        return intArrayOf(targetX, targetY)
+        return targetX to targetY
     }
 
     private fun getAnchorView(): View? {
-        mInputView?.let { inputView ->
-            if (inputView.windowToken != null && inputView.isAttachedToWindow) {
-                return inputView.rootView
-            }
+        inputView?.takeIf { it.windowToken != null && it.isAttachedToWindow }?.let {
+            return it.rootView
         }
-        try {
-            val decorView = window?.window?.decorView
-            if (decorView != null && decorView.windowToken != null && decorView.isAttachedToWindow) {
-                return decorView
-            }
-        } catch (_: Exception) {
-        }
-        return null
+        return runCatching {
+            window?.window?.decorView?.takeIf { it.windowToken != null && it.isAttachedToWindow }
+        }.getOrNull()
     }
 
-    /**
-     * PopupWindow を指定されたスクリーン絶対座標に表示、または更新します。
-     *
-     * IME ウィンドウの左上角からの相対座標に内部で変換することで、
-     * [PopupWindow.setClippingEnabled] が false の場合にウィンドウ外への描画を可能にします。
-     *
-     * @param popup 表示・更新する PopupWindow
-     * @param screenX 表示したい場所のスクリーン X 座標
-     * @param screenY 表示したい場所のスクリーン Y 座標
-     */
     private fun showPopupAtScreenLocation(popup: PopupWindow?, screenX: Int, screenY: Int) {
         val anchor = getAnchorView()
         if (anchor == null || anchor.windowToken == null || !anchor.isAttachedToWindow) {
-            if (popup != null && popup.isShowing) {
-                try {
-                    popup.dismiss()
-                } catch (_: Exception) {
-                }
-            }
+            popup?.takeIf { it.isShowing }?.let { runCatching { it.dismiss() } }
             return
         }
-
         if (popup == null) return
 
         val loc = IntArray(2)
         anchor.getLocationOnScreen(loc)
-
-        // ウィンドウ相対座標への変換
         val x = screenX - loc[0]
         val y = screenY - loc[1]
 
-        try {
+        runCatching {
             if (popup.isShowing) {
                 popup.update(x, y, -1, -1)
             } else {
-                // 表示前に共通の設定を適用
                 popup.isClippingEnabled = false
                 popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
             }
-        } catch (e: Exception) {
+        }.onFailure { e ->
             logI("Failed to show/update popup: ${e.message}")
         }
     }
 
-    /**
-     * 設定値が変更された際のコールバックです。
-     *
-     * @param sharedPreferences 共有設定インスタンス
-     * @param key               変更された設定のキー
-     */
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         logI("onSharedPreferenceChanged: key=$key")
         if ("keyboard_theme" == key) {
-            mInputView = null
+            inputView = null
             setInputView(onCreateInputView())
         }
         if ("keyboard_type" == key || "physical_keyboard_show_symbol_bar" == key) {
@@ -695,89 +485,40 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
         readPrefs()
     }
 
-    /**
-     * 現在の入力状態（エディタの属性やカーソルの可視性）から、
-     * SKK による処理を無効にすべきかどうかを判定します。
-     *
-     * @return 無効な場合は true
-     */
-    private fun isInputDisabled(): Boolean = mIsInputTypeNull || currentInputConnection == null
-
-    /**
-     * 最新の設定値を SharedPreferences から読み込みます。
-     * InputView が存在する場合はその設定も一括して更新します。
-     */
     private fun readPrefs() {
-        val prefs = mPrefs ?: PreferenceManager.getDefaultSharedPreferences(this)
-        mSandS = prefs.getBoolean(PrefKeys.S_AND_S, false)
-        mKeyToggleEnJp = PhysicalKeyBinding.load(prefs, PhysicalKeyBinding.KEY_TOGGLE_EN_JP)
-        mKeyJapaneseMode = PhysicalKeyBinding.load(prefs, PhysicalKeyBinding.KEY_JAPANESE_MODE)
-        mKeyEnglishMode = PhysicalKeyBinding.load(prefs, PhysicalKeyBinding.KEY_ENGLISH_MODE)
-        // 設定画面（秒）の値を内部用のミリ秒に変換
-        mTooltipDuration = prefs.getInt(PrefKeys.TOOLTIP_DURATION_SEC, 1) * 1000
-        mTooltipPosition = prefs.getString(PrefKeys.TOOLTIP_POSITION, "top") ?: "top"
-        mAutoAsciiMode = prefs.getBoolean(PrefKeys.AUTO_ASCII_MODE, false)
-        mStartupMode = prefs.getString(PrefKeys.STARTUP_MODE, "japanese") ?: "japanese"
-        mShowStatusBarIcon = prefs.getBoolean(PrefKeys.SHOW_STATUS_BAR_ICON, true)
+        val sp = prefs ?: PreferenceManager.getDefaultSharedPreferences(this)
+        sandS = sp.getBoolean(PrefKeys.S_AND_S, false)
+        keyToggleEnJp = PhysicalKeyBinding.load(sp, PhysicalKeyBinding.KEY_TOGGLE_EN_JP)
+        keyJapaneseMode = PhysicalKeyBinding.load(sp, PhysicalKeyBinding.KEY_JAPANESE_MODE)
+        keyEnglishMode = PhysicalKeyBinding.load(sp, PhysicalKeyBinding.KEY_ENGLISH_MODE)
+        tooltipDuration = sp.getInt(PrefKeys.TOOLTIP_DURATION_SEC, 1) * 1000
+        tooltipPosition = sp.getString(PrefKeys.TOOLTIP_POSITION, "top") ?: "top"
+        autoAsciiMode = sp.getBoolean(PrefKeys.AUTO_ASCII_MODE, false)
+        startupMode = sp.getString(PrefKeys.STARTUP_MODE, "japanese") ?: "japanese"
+        showStatusBarIcon = sp.getBoolean(PrefKeys.SHOW_STATUS_BAR_ICON, true)
 
         updateStatusIcon()
 
-        // 辞書データベースの再読み込み（設定画面や辞書ツールでの変更を反映）
-        mDictionary?.let {
-            it.reloadUserDictionary()
-            it.reloadImportedDictionary()
+        dictionary?.apply {
+            reloadUserDictionary()
+            reloadImportedDictionary()
         }
-
-        // エンジン側の設定を更新
-        mEngine?.readPrefs()
-
-        // UI（InputView）側の設定もここで統合して更新
-        mInputView?.readPrefs()
+        engine?.readPrefs()
+        inputView?.readPrefs()
     }
 
-    /**
-     * システムがフル UI（ソフトキーボード）を表示すべきかどうかを判断します。
-     *
-     * @return 入力不可フィールド（TYPE_NULL）でない場合は true
-     */
     @SuppressLint("MissingSuperCall")
-    override fun onEvaluateInputViewShown(): Boolean = !mIsInputTypeNull
+    override fun onEvaluateInputViewShown(): Boolean = !isInputTypeNull
 
-    /**
-     * システムからの入力ビュー表示リクエストに応答します。
-     * 物理キーボード接続時でも IME にキーイベントがディスパッチされるよう常に true を返します。
-     *
-     * @param flags        表示リクエストのフラグ
-     * @param configChange 構成変更によるものかどうか
-     * @return 入力不可フィールドでなければ true
-     */
     override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
         logI("onShowInputRequested: flags=$flags, configChange=$configChange")
-        return !mIsInputTypeNull
+        return !isInputTypeNull
     }
 
-    /**
-     * フルスクリーンモードを使用するかどうかを判断します。
-     *
-     * @return 常に false
-     */
     override fun onEvaluateFullscreenMode(): Boolean = false
 
-    /**
-     * キーが離された際のイベント処理です。
-     * SandS のスペースキー処理や、Enter キーの重複発火防止を行います。
-     *
-     * @param keyCode キーコード
-     * @param event   イベント情報
-     * @return イベントを消費した場合は true
-     */
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (isInputDisabled()) {
-            return super.onKeyUp(keyCode, event)
-        }
-
-        val engine = mEngine
-        if (engine != null && engine.ignoresKeyEvent()) {
+        if (isInputDisabled || engine?.ignoresKeyEvent() == true) {
             return super.onKeyUp(keyCode, event)
         }
 
@@ -786,12 +527,12 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
                 if (event.isCtrlPressed || (event.metaState and KeyEvent.META_CTRL_ON) != 0) {
                     return super.onKeyUp(keyCode, event)
                 }
-                if (mSandS) {
-                    mSpacePressed = false
-                    if (!mSandSUsed) {
+                if (sandS) {
+                    spacePressed = false
+                    if (!sandSUsed) {
                         processKey(' '.code)
                     }
-                    mSandSUsed = false
+                    sandSUsed = false
                     return true
                 }
             }
@@ -803,10 +544,8 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
             }
         }
 
-        if (event.isCtrlPressed && mForwardedCtrlKeys.contains(keyCode)) {
-            mForwardedCtrlKeys.remove(keyCode)
-            val ic = currentInputConnection
-            if (ic != null) {
+        if (event.isCtrlPressed && forwardedCtrlKeys.remove(keyCode)) {
+            currentInputConnection?.let { ic ->
                 ic.sendKeyEvent(event)
                 return true
             }
@@ -815,31 +554,14 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
         return super.onKeyUp(keyCode, event)
     }
 
-    /**
-     * 複数のキーイベントが連続して発生した際の処理です。
-     *
-     * @param keyCode キーコード
-     * @param count   カウント
-     * @param event   キーイベント
-     * @return イベントを消費した場合は true
-     */
     override fun onKeyMultiple(keyCode: Int, count: Int, event: KeyEvent): Boolean {
         logI("onKeyMultiple: keyCode=$keyCode (${PhysicalKeyBinding.getSingleKeyLabel(keyCode)}), count=$count")
         return super.onKeyMultiple(keyCode, count, event)
     }
 
-    /**
-     * キーが押された際のイベント処理です。
-     * Ctrl 組合せ文字、SandS、および SKK エンジンの各状態に応じた処理の振り分けを行います。
-     *
-     * @param keyCode キーコード
-     * @param event   イベント情報
-     * @return イベントを消費した場合は true
-     */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         logI("onKeyDown: keyCode=$keyCode (${PhysicalKeyBinding.getSingleKeyLabel(keyCode)}), event=$event")
-        if (isInputDisabled()) {
-            // カーソル不可視等の場合は、物理キー操作をそのままシステムに渡す
+        if (isInputDisabled) {
             return super.onKeyDown(keyCode, event)
         }
 
@@ -850,42 +572,39 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
             return true
         }
 
-        val engine = mEngine
+        val currentEngine = engine
 
-        // 物理キーボードによる日英・モード切替判定（KEY_LANGUAGE_SWITCH, Zenkaku/Hankaku, Fn + Q 等）
-        if (keyCode == KeyEvent.KEYCODE_LANGUAGE_SWITCH || (mKeyToggleEnJp?.matches(event) == true)) {
+        if (keyCode == KeyEvent.KEYCODE_LANGUAGE_SWITCH || keyToggleEnJp?.matches(event) == true) {
             logI("Toggle En/Jp key matched: keyCode=$keyCode")
-            if (engine != null) {
-                engine.toggleEnglishJapanese()
-                if (mSandS) {
-                    mSandSUsed = true
-                }
+            if (currentEngine != null) {
+                currentEngine.toggleEnglishJapanese()
+                if (sandS) sandSUsed = true
                 return true
             }
         }
 
-        if (mKeyEnglishMode?.matches(event) == true) {
-            logI("mKeyEnglishMode matched: keyCode=$keyCode")
-            if (engine != null) {
-                engine.toASCIIMode()
+        if (keyEnglishMode?.matches(event) == true) {
+            logI("keyEnglishMode matched: keyCode=$keyCode")
+            if (currentEngine != null) {
+                currentEngine.toASCIIMode()
                 return true
             }
         }
 
-        if (mKeyJapaneseMode?.matches(event) == true) {
-            logI("mKeyJapaneseMode matched: keyCode=$keyCode")
-            if (engine != null) {
-                engine.handleKanaKey()
+        if (keyJapaneseMode?.matches(event) == true) {
+            logI("keyJapaneseMode matched: keyCode=$keyCode")
+            if (currentEngine != null) {
+                currentEngine.handleKanaKey()
                 return true
             }
         }
 
         if (event.isCtrlPressed || (event.metaState and KeyEvent.META_CTRL_ON) != 0) {
-            if (engine != null && engine.processShortcutKey(keyCode)) {
+            if (currentEngine?.processShortcutKey(keyCode) == true) {
                 return true
             }
             if (keyCode == KeyEvent.KEYCODE_DEL) {
-                if (engine == null || !engine.handleBackspace()) {
+                if (currentEngine?.handleBackspace() != true) {
                     sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
                 }
                 return true
@@ -893,72 +612,52 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
             if (keyCode == KeyEvent.KEYCODE_SPACE) {
                 return super.onKeyDown(keyCode, event)
             }
-            val ic = currentInputConnection
-            if (ic != null) {
-                mForwardedCtrlKeys.add(keyCode)
+            currentInputConnection?.let { ic ->
+                forwardedCtrlKeys.add(keyCode)
                 ic.sendKeyEvent(event)
                 return true
             }
         }
 
         if (!event.isCtrlPressed && ((event.metaState and KeyEvent.META_SHIFT_ON) != 0 || event.isShiftPressed)) {
-            if (keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_ENTER ||
-                keyCode == KeyEvent.KEYCODE_TAB ||
-                keyCode == KeyEvent.KEYCODE_DEL
-            ) {
-                if (engine != null && engine.processShortcutKey(keyCode, true)) {
-                    return true
-                }
-            }
-        }
-
-        if (keyCode == KeyEvent.KEYCODE_TAB) {
-            var isShifted = false
-            if (mSandS) {
-                if (mSpacePressed) {
-                    isShifted = true
-                    mSandSUsed = true
-                }
-            } else {
-                if ((event.metaState and KeyEvent.META_SHIFT_ON) != 0) {
-                    isShifted = true
-                }
-            }
-            if (engine != null && engine.processTab(isShifted)) {
+            if (keyCode in SHIFT_SHORTCUT_KEYS && currentEngine?.processShortcutKey(keyCode, true) == true) {
                 return true
             }
         }
 
-        if (engine != null && engine.ignoresKeyEvent()) {
+        if (keyCode == KeyEvent.KEYCODE_TAB) {
+            val isShifted = if (sandS) {
+                if (spacePressed) {
+                    sandSUsed = true
+                    true
+                } else {
+                    false
+                }
+            } else {
+                (event.metaState and KeyEvent.META_SHIFT_ON) != 0
+            }
+            if (currentEngine?.processTab(isShifted) == true) {
+                return true
+            }
+        }
+
+        if (currentEngine?.ignoresKeyEvent() == true) {
             return super.onKeyDown(keyCode, event)
         }
 
         when (keyCode) {
-            KeyEvent.KEYCODE_ESCAPE -> {
-                if (engine != null && engine.handleCancel()) {
-                    return true
-                }
-            }
-            KeyEvent.KEYCODE_BACK -> {
-                if (engine != null && engine.handleBackKey()) {
-                    return true
-                }
-            }
-            KeyEvent.KEYCODE_DEL -> {
-                if (engine != null && engine.handleBackspace()) {
-                    return true
-                }
-            }
+            KeyEvent.KEYCODE_ESCAPE -> if (currentEngine?.handleCancel() == true) return true
+            KeyEvent.KEYCODE_BACK -> if (currentEngine?.handleBackKey() == true) return true
+            KeyEvent.KEYCODE_DEL -> if (currentEngine?.handleBackspace() == true) return true
             KeyEvent.KEYCODE_ENTER -> {
-                if (engine != null && engine.handleEnter()) {
+                if (currentEngine?.handleEnter() == true) {
                     isEnterUsed = true
                     return true
                 }
             }
             KeyEvent.KEYCODE_SPACE -> {
-                if (mSandS) {
-                    mSpacePressed = true
+                if (sandS) {
+                    spacePressed = true
                 } else {
                     processKey(' '.code)
                 }
@@ -967,48 +666,28 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
             KeyEvent.KEYCODE_DPAD_UP,
             KeyEvent.KEYCODE_DPAD_DOWN,
             KeyEvent.KEYCODE_DPAD_LEFT,
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (engine != null && engine.handleDpad(keyCode)) {
-                    return true
-                }
-            }
-            else -> {
-                if (translateKeyDown(event)) {
-                    return true
-                }
-            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (currentEngine?.handleDpad(keyCode) == true) return true
+            else -> if (translateKeyDown(event)) return true
         }
 
         return super.onKeyDown(keyCode, event)
     }
 
-    /**
-     * 押下されたキーを Unicode 文字として解析し、SKK エンジンに渡します。
-     * SandS 設定時はスペースキーの状態を Shift 状態として考慮します。
-     *
-     * @param event キーイベント
-     * @return 文字として処理された場合は true
-     */
     private fun translateKeyDown(event: KeyEvent): Boolean {
         var meta = event.metaState
-        if (mSandS && mSpacePressed) {
+        if (sandS && spacePressed) {
             meta = meta or KeyEvent.META_SHIFT_ON
-            mSandSUsed = true
+            sandSUsed = true
         }
         val c = event.getUnicodeChar(meta)
-
-        val ic = currentInputConnection
-        if (c == 0 || ic == null) {
+        if (c == 0 || currentInputConnection == null) {
             return false
         }
 
-        if (!Character.isLetter(c) && !Character.isDigit(c) &&
-            c != '.'.code && c != ','.code && c != '/'.code && c != '>'.code && c != '<'.code &&
-            c != '?'.code && c != '-'.code && c != '~'.code && c != '['.code && c != ']'.code
-        ) {
-            mEngine?.let { engine ->
-                if (engine.hasComposing()) {
-                    engine.converter.flush()
+        if (!Character.isLetter(c) && !Character.isDigit(c) && c.toChar() !in ENGINE_SYMBOL_CHARS) {
+            engine?.let { eng ->
+                if (eng.hasComposing()) {
+                    eng.converter.flush()
                 }
             }
             commitText(c.toChar().toString(), 1)
@@ -1019,124 +698,65 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
         return true
     }
 
-    /**
-     * 文字コード（または特殊コード）を変換 engine に渡して処理を継続します。
-     *
-     * @param code 文字コード
-     */
     internal fun processKey(code: Int) {
-        if (isInputDisabled()) {
-            // カーソル不可視等の場合は、画面キーボードからの入力も受け付けない
-            return
+        if (!isInputDisabled) {
+            engine?.processKey(code)
         }
-        mEngine?.processKey(code)
     }
 
-    /**
-     * バックスペース処理を実行します。
-     */
     internal fun handleBackspace() {
-        if (isInputDisabled()) {
-            return
-        }
-        if (mEngine?.handleBackspace() != true) {
+        if (isInputDisabled) return
+        if (engine?.handleBackspace() != true) {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
         }
     }
 
-    /**
-     * エンターキー処理を実行します。
-     */
     internal fun handleEnter() {
-        if (isInputDisabled()) {
-            return
-        }
-        if (mEngine?.handleEnter() != true) {
+        if (isInputDisabled) return
+        if (engine?.handleEnter() != true) {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
     }
 
-    /**
-     * Ctrl キーとの組み合わせ入力を処理します。
-     *
-     * @param keyCode KeyEvent で定義されているキーコード
-     */
     internal fun handleCtrlKey(keyCode: Int) {
-        if (isInputDisabled()) {
-            return
-        }
+        if (isInputDisabled) return
         if (keyCode == KeyEvent.KEYCODE_SPACE) {
-            mEngine?.let {
+            engine?.let {
                 it.toggleEnglishJapanese()
                 return
             }
         }
-        if (mEngine != null && !mEngine!!.processShortcutKey(keyCode)) {
-            // エンジンで消費されなかった場合は、Ctrl キーとの組み合わせとしてシステムに送信
-            val ic = currentInputConnection
-            if (ic != null) {
+        if (engine?.processShortcutKey(keyCode) == false) {
+            currentInputConnection?.let { ic ->
                 val now = SystemClock.uptimeMillis()
-                ic.sendKeyEvent(
-                    KeyEvent(
-                        now, now, KeyEvent.ACTION_DOWN, keyCode, 0,
-                        KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
-                    )
-                )
-                ic.sendKeyEvent(
-                    KeyEvent(
-                        now, now, KeyEvent.ACTION_UP, keyCode, 0,
-                        KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
-                    )
-                )
+                val ctrlMeta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+                ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, ctrlMeta))
+                ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, ctrlMeta))
             }
         }
     }
 
-    /**
-     * Tab キー入力を処理します。
-     *
-     * @param isShifted Shift 状態かどうか
-     */
     internal fun handleTab(isShifted: Boolean) {
-        if (isInputDisabled()) {
-            return
-        }
-        if (mEngine?.processTab(isShifted) != true) {
+        if (isInputDisabled) return
+        if (engine?.processTab(isShifted) != true) {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_TAB)
         }
     }
 
-    /**
-     * Escape キー入力を処理します。
-     */
     internal fun handleEscape() {
-        if (isInputDisabled()) {
-            return
-        }
-        if (mEngine?.handleCancel() != true) {
+        if (isInputDisabled) return
+        if (engine?.handleCancel() != true) {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_ESCAPE)
         }
     }
 
-    /**
-     * D-Pad（カーソルキー）操作を処理します。
-     *
-     * @param keyCode KeyEvent で定義されているキーコード
-     */
     internal fun handleDpad(keyCode: Int) {
-        if (isInputDisabled()) {
-            return
-        }
-        if (mEngine?.handleDpad(keyCode) != true) {
+        if (isInputDisabled) return
+        if (engine?.handleDpad(keyCode) != true) {
             sendDownUpKeyEvents(keyCode)
         }
     }
 
-    /**
-     * 物理キーボード（本体キーボード、内蔵キーボード、または外付けBluetooth/USBキーボード）が接続されているかどうかを判定します。
-     *
-     * @return 物理キーボードが接続されている場合は true
-     */
     fun hasHardwareKeyboardConnected(): Boolean {
         val config = resources.configuration
         if (config.keyboard != Configuration.KEYBOARD_NOKEYS &&
@@ -1146,131 +766,63 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
             return true
         }
 
-        // Configuration で検出されない外付け物理キーボード（Bluetooth/USB 等）もチェック
-        val deviceIds = InputDevice.getDeviceIds()
-        for (id in deviceIds) {
+        return InputDevice.getDeviceIds().any { id ->
             val device = InputDevice.getDevice(id)
-            if (device != null && !device.isVirtual) {
-                if ((device.sources and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD &&
-                    device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
-                ) {
-                    return true
-                }
-            }
+            device != null &&
+                !device.isVirtual &&
+                (device.sources and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD &&
+                device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
         }
-        return false
     }
 
-    /**
-     * 現在のキーボードタイプ（および物理キーボードの接続状態）に応じたフローティング候補表示の設定状態を返します。
-     *
-     * @return フローティング表示を使用する場合は true
-     */
-    fun isFloatingCandidateEnabled(): Boolean {
-        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-        val isPhysical = hasHardwareKeyboardConnected()
-        val type = prefs.getString(PrefKeys.KEYBOARD_TYPE, PrefKeys.KEYBOARD_TYPE_QWERTY)
-            ?: PrefKeys.KEYBOARD_TYPE_QWERTY
-        val key = "floating_candidate_${if (isPhysical) "physical_" else ""}$type"
-
-        val defaultVal = isPhysical ||
-            PrefKeys.KEYBOARD_TYPE_STROKE == type ||
-            PrefKeys.KEYBOARD_TYPE_SYMBOLS == type ||
-            PrefKeys.KEYBOARD_TYPE_NONE == type
-
-        return prefs.getBoolean(key, defaultVal)
-    }
-
-    /**
-     * 候補リストを UI に設定し、候補表示エリアを可視化します。
-     *
-     * @param list 表示する候補文字列のリスト
-     */
     fun setCandidates(list: List<String>?) {
-        mInputView?.let { inputView ->
-            if (list != null && !isFloatingCandidateEnabled()) {
-                inputView.setCandidates(list)
-                inputView.showCandidatesView()
+        inputView?.let { view ->
+            if (list != null && !isFloatingCandidateEnabled) {
+                view.setCandidates(list)
+                view.showCandidatesView()
             } else {
-                inputView.hideCandidatesView()
+                view.hideCandidatesView()
             }
         }
     }
 
-    /**
-     * 絵文字ピッカーを開きます。
-     */
     fun openEmojiPicker() {
         logI("openEmojiPicker called")
         setCandidatesViewShown(true)
-        mInputView?.showEmojiPicker()
+        inputView?.showEmojiPicker()
     }
 
-    /**
-     * 絵文字ピッカーの表示・非表示を切り替えます。
-     */
     fun toggleEmojiPicker() {
         logI("toggleEmojiPicker called")
         setCandidatesViewShown(true)
-        mInputView?.let { inputView ->
-            if (inputView.isEmojiPickerShowing()) {
-                inputView.hideEmojiPicker()
-            } else {
-                inputView.showEmojiPicker()
-            }
+        inputView?.let { view ->
+            if (view.isEmojiPickerShowing) view.hideEmojiPicker() else view.showEmojiPicker()
         }
     }
 
-    /**
-     * 詳細な候補情報（ユーザー辞書フラグ等を含む）を元に UI に設定します。
-     *
-     * @param candidates 表示する候補オブジェクトのリスト
-     */
     fun setCandidateObjects(candidates: List<Candidate>?) {
-        mInputView?.let { inputView ->
-            if (candidates != null && !isFloatingCandidateEnabled()) {
-                inputView.setCandidateObjects(candidates)
-                inputView.showCandidatesView()
+        inputView?.let { view ->
+            if (candidates != null && !isFloatingCandidateEnabled) {
+                view.setCandidateObjects(candidates)
+                view.showCandidatesView()
             } else {
-                inputView.hideCandidatesView()
+                view.hideCandidatesView()
             }
         }
     }
 
-    /**
-     * 候補表示エリアを非表示にします。
-     */
     fun hideCandidatesView() {
-        mInputView?.hideCandidatesView()
+        inputView?.hideCandidatesView()
     }
 
-    /**
-     * 指定されたインデックスの候補を UI 上で選択状態にします。
-     *
-     * @param index 選択するインデックス
-     */
     fun requestChooseCandidate(index: Int) {
-        mInputView?.selectCandidate(index)
+        inputView?.selectCandidate(index)
     }
 
-    /**
-     * 候補表示エリアが直接タップされた際の処理を行います。
-     *
-     * @param index タップされた候補のインデックス
-     */
     fun pickCandidateViewManually(index: Int) {
-        mEngine?.pickCandidateViewManually(index)
+        engine?.pickCandidateViewManually(index)
     }
 
-    /**
-     * 再変換の準備として、カーソル直前の指定文字列をエディタから削除します。
-     *
-     * エディタ側のテキストが指定された文字列と一致する場合のみ削除を実行し、
-     * 変換エンジン側で再変換セッションを開始できる状態にします。
-     *
-     * @param candidate 再変換対象の文字列
-     * @return 削除に成功した場合は true
-     */
     fun prepareReConversion(candidate: String): Boolean {
         val ic = currentInputConnection ?: return false
         val textBeforeCursor = ic.getTextBeforeCursor(candidate.length, 0)?.toString()
@@ -1281,322 +833,198 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
         return false
     }
 
-    /**
-     * エディタに対してテキストをコミット（確定入力）します。
-     *
-     * @param text              コミットするテキスト
-     * @param newCursorPosition 文字列内での新しいカーソル相対位置
-     */
     fun commitText(text: CharSequence, newCursorPosition: Int) {
-        val ic = currentInputConnection
-        if (ic != null) {
+        currentInputConnection?.let { ic ->
             ic.commitText(text, newCursorPosition)
-            mHasComposingText = false
+            hasComposingText = false
         }
     }
 
-    /**
-     * エディタに対して未確定文字列（Composing Text）を設定します。
-     *
-     * @param text              設定する未確定文字列
-     * @param newCursorPosition 文字列内での新しいカーソル相対位置
-     */
     fun setComposingText(text: CharSequence, newCursorPosition: Int) {
         val ic = currentInputConnection
         if (ic == null) {
-            mHasComposingText = false
+            hasComposingText = false
             return
         }
-        if (!mHasComposingText && text.isEmpty()) {
-            return
-        }
+        if (!hasComposingText && text.isEmpty()) return
         if (text.isEmpty()) {
-            mHasComposingText = false
+            hasComposingText = false
             ic.setComposingText("", newCursorPosition)
             ic.finishComposingText()
             return
         }
-        mHasComposingText = true
+        hasComposingText = true
         ic.setComposingText(text, newCursorPosition)
     }
 
-    /**
-     * ステータス UI（アイコンおよびツールチップ）の更新リクエストを登録します。
-     *
-     * 座標が必要なツールチップ等は、[onUpdateCursorAnchorInfo] により
-     * 座標が確定したタイミングで表示されます。
-     */
     fun requestUIUpdate() {
-        // ステータスアイコンは座標に依存しないため、即座に更新する
         updateStatusIcon()
 
-        // キーボードのモード表示等も更新する
-        val engine = mEngine
-        if (mInputView != null && engine != null) {
-            mInputView?.updateKeys(engine.getCurrentTooltip() ?: "", getIconResourceId(engine.getCurrentIcon()))
+        engine?.let { eng ->
+            inputView?.updateKeys(eng.currentTooltip.orEmpty(), getIconResourceId(eng.currentIcon))
         }
 
-        // ツールチップは座標が必要なため、保留フラグを立てて実行を試みる
-        mNeedsTooltipUpdate = true
+        needsTooltipUpdate = true
         performTooltipUpdate()
     }
 
-    /**
-     * ステータスアイコンを最新の状態に更新します。
-     */
     private fun updateStatusIcon() {
-        if (isInputDisabled() || !mShowStatusBarIcon) {
-            // 入力不可、接続がない、または設定で非表示の場合はアイコンを表示しない
+        if (isInputDisabled || !showStatusBarIcon) {
             hideStatusIcon()
             return
         }
-        val icon = mEngine?.getCurrentIcon()
-        val iconRes = getIconResourceId(icon)
-        if (iconRes != 0) {
-            showStatusIcon(iconRes)
-        } else {
-            hideStatusIcon()
-        }
+        val iconRes = getIconResourceId(engine?.currentIcon)
+        if (iconRes != 0) showStatusIcon(iconRes) else hideStatusIcon()
     }
 
-    /**
-     * 指定された SKKIcon に対応する Android リソース ID を取得します。
-     *
-     * @param icon アイコンの種類
-     * @return リソース ID、または 0
-     */
-    private fun getIconResourceId(icon: SKKIcon?): Int {
-        return when (icon) {
-            SKKIcon.FULL_HIRAGANA -> R.drawable.ic_mode_full_hiragana
-            SKKIcon.FULL_KATAKANA -> R.drawable.ic_mode_full_katakana
-            SKKIcon.FULL_LATIN -> R.drawable.ic_mode_full_latin
-            SKKIcon.HALF_KATAKANA -> R.drawable.ic_mode_half_katakana
-            SKKIcon.ABBREV -> R.drawable.ic_mode_abbrev
-            else -> 0
-        }
+    private fun getIconResourceId(icon: SKKIcon?): Int = when (icon) {
+        SKKIcon.FULL_HIRAGANA -> R.drawable.ic_mode_full_hiragana
+        SKKIcon.FULL_KATAKANA -> R.drawable.ic_mode_full_katakana
+        SKKIcon.FULL_LATIN -> R.drawable.ic_mode_full_latin
+        SKKIcon.HALF_KATAKANA -> R.drawable.ic_mode_half_katakana
+        SKKIcon.ABBREV -> R.drawable.ic_mode_abbrev
+        else -> 0
     }
 
-    /**
-     * ステータス表示（アイコン等）を完全に消去します。
-     */
     fun dismissStatusUI() {
-        mNeedsTooltipUpdate = false
-        mIsRegistering = false
+        needsTooltipUpdate = false
+        isRegistering = false
         hideStatusIcon()
-        mHideHandler.removeCallbacks(mHideRunnable)
-        mHideHandler.removeCallbacks(mShowTooltipRunnable)
-        mTooltipPopup?.let {
-            try {
-                it.dismiss()
-            } catch (_: Exception) {
-            }
-        }
-        mInputView?.hideFloatingCandidates()
-        mHelpPopup?.let {
-            try {
-                it.dismiss()
-            } catch (_: Exception) {
-            }
-        }
+        hideHandler.removeCallbacks(hideRunnable)
+        hideHandler.removeCallbacks(showTooltipRunnable)
+        tooltipPopup?.let { runCatching { it.dismiss() } }
+        inputView?.hideFloatingCandidates()
+        helpPopup?.let { runCatching { it.dismiss() } }
     }
 
-    /**
-     * 保留中のツールチップ更新があれば実行します。
-     * 座標が取得できていない、またはカーソルが不可視の場合は表示を保留します。
-     */
     private fun performTooltipUpdate() {
-        if (!mNeedsTooltipUpdate || isInputDisabled()) {
-            return
-        }
-        // カーソルが不可視の場合は表示を保留
-        if (mIsCursorInvisible) {
-            return
-        }
+        if (!needsTooltipUpdate || isInputDisabled || isCursorInvisible) return
+        needsTooltipUpdate = false
 
-        // 表示条件が整ったのでフラグを落とす
-        mNeedsTooltipUpdate = false
-
-        // ツールチップの表示・更新
-        if (mTooltipDuration > 0) {
-            val text = mEngine?.getCurrentTooltip()
-            if (!text.isNullOrEmpty()) {
-                showTooltipNow(text)
-            }
+        if (tooltipDuration > 0) {
+            engine?.currentTooltip?.takeIf { it.isNotEmpty() }?.let(::showTooltipNow)
         }
     }
 
-    /**
-     * 単語登録用ポップアップを非表示にします。
-     */
     fun hideRegistrationPopup() {
-        mIsRegistering = false
+        isRegistering = false
         hideFullWidthCandidatePopup()
     }
 
-    /**
-     * 変換候補用ポップアップを非表示にします。
-     */
     fun hideFloatingCandidates() {
-        if (!mIsRegistering) {
-            mInputView?.hideFloatingCandidates()
+        if (!isRegistering) {
+            inputView?.hideFloatingCandidates()
         }
     }
 
     fun navigateCandidateFlexbox2D(dRow: Int, dCol: Int) {
-        mInputView?.navigateCandidateFlexbox2D(dRow, dCol)
+        inputView?.navigateCandidateFlexbox2D(dRow, dCol)
     }
 
     fun showCandidateFlexboxPopup(header: String?, items: List<String>?, selectedIdx: Int) {
-        mInputView?.showCandidateFlexboxPopup(header, items, selectedIdx)
+        inputView?.showCandidateFlexboxPopup(header, items, selectedIdx)
     }
 
     fun hideFullWidthCandidatePopup() {
-        mInputView?.hideFullWidthCandidatePopup()
+        inputView?.hideFullWidthCandidatePopup()
     }
 
-    fun getCursorTop(): Float = mCursorTop
-
-    fun getCursorBottom(): Float = mCursorBottom
-
-    fun isCursorInvisible(): Boolean = mIsCursorInvisible
-
-    fun getCurrentCandidateIndex(): Int = mEngine?.getCurrentCandidateIndex() ?: 0
-
-    fun setCandidateIndex(index: Int) {
-        mEngine?.setCandidateIndex(index)
-    }
-
-    /**
-     * 指定されたテキストでツールチップを即座に表示、または更新します。
-     *
-     * Gboard 等の標準的な IME の挙動に合わせ、キャレットの直下付近に表示されるよう制御します。
-     * PopupWindow を IME ウィンドウ（InputView）に紐付けつつ、相対座標を指定することで
-     * システムによるウィンドウ外描画の制限を回避しています。
-     *
-     * @param text 表示するテキスト
-     */
     private fun showTooltipNow(text: String) {
-        mHideHandler.removeCallbacks(mHideRunnable)
+        hideHandler.removeCallbacks(hideRunnable)
 
-        val existingPopup = mTooltipPopup
+        val existingPopup = tooltipPopup
         if (existingPopup != null && existingPopup.isShowing) {
             setTooltipViewText(existingPopup.contentView, text)
             updateTooltipPosition()
         } else {
-            val inflater = LayoutInflater.from(this)
-            val view = inflater.inflate(R.layout.tooltip_view, null)
+            val view = LayoutInflater.from(this).inflate(R.layout.tooltip_view, null)
             setTooltipViewText(view, text)
 
-            val popup = PopupWindow(view, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            val popup = PopupWindow(
+                view,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
                 isFocusable = false
-                animationStyle = 0 // アニメーションを無効化
+                animationStyle = 0
             }
-            mTooltipPopup = popup
+            tooltipPopup = popup
 
-            val coords = calculateTooltipScreenCoordinates(view)
-            showPopupAtScreenLocation(popup, coords[0], coords[1])
+            val (x, y) = calculateTooltipScreenCoordinates(view)
+            showPopupAtScreenLocation(popup, x, y)
         }
-        if (!mIsRegistering) {
-            mHideHandler.postDelayed(mHideRunnable, mTooltipDuration.toLong())
+        if (!isRegistering) {
+            hideHandler.postDelayed(hideRunnable, tooltipDuration.toLong())
         }
     }
 
-    /**
-     * ストローク入力のヘルプをポップアップで表示します。
-     *
-     * 内部で [ViewFlipper] を使用しており、「前へ」「次へ」ボタンで
-     * 複数のヘルプページをループ表示します。
-     */
     fun showStrokeHelp() {
-        if (mHelpPopup != null && mHelpPopup!!.isShowing) {
-            return
-        }
+        if (helpPopup?.isShowing == true) return
 
-        val inflater = LayoutInflater.from(this)
-        val helpView = inflater.inflate(R.layout.stroke_help, null)
+        val helpView = LayoutInflater.from(this).inflate(R.layout.stroke_help, null)
         val screenWidth = resources.displayMetrics.widthPixels
 
-        // 表示前にサイズを計測して高さを確定させる
         helpView.measure(
             View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         val helpHeight = helpView.measuredHeight
 
-        val anchor = getAnchorView()
-        if (anchor != null && anchor.windowToken != null && anchor.isAttachedToWindow) {
-            val loc = IntArray(2)
-            anchor.getLocationOnScreen(loc)
+        val anchor = getAnchorView()?.takeIf { it.windowToken != null && it.isAttachedToWindow } ?: return
+        val loc = IntArray(2)
+        anchor.getLocationOnScreen(loc)
 
-            // 幅を実数値で指定
-            val popup = PopupWindow(helpView, screenWidth, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                isFocusable = true
-                isOutsideTouchable = true
-                isTouchable = true
-                setBackgroundDrawable(ColorDrawable(0))
-                animationStyle = 0
-            }
-            mHelpPopup = popup
-
-            val flipper = helpView as ViewFlipper
-            flipper.setOnClickListener { flipper.showNext() }
-
-            // スクリーン絶対座標 (キーボードの上端 - 算出された高さ)
-            val targetX = loc[0]
-            var targetY = loc[1] - helpHeight
-
-            val statusBarHeight = getStatusBarHeight()
-            // 画面上端（ステータスバー領域）を超える場合はステータスバーの下に固定
-            if (targetY < statusBarHeight) {
-                targetY = statusBarHeight
-            }
-            showPopupAtScreenLocation(popup, targetX, targetY)
+        val popup = PopupWindow(helpView, screenWidth, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            isFocusable = true
+            isOutsideTouchable = true
+            isTouchable = true
+            setBackgroundDrawable(ColorDrawable(0))
+            animationStyle = 0
         }
+        helpPopup = popup
+
+        (helpView as ViewFlipper).setOnClickListener { helpView.showNext() }
+
+        val targetX = loc[0]
+        val targetY = max(getStatusBarHeight(), loc[1] - helpHeight)
+        showPopupAtScreenLocation(popup, targetX, targetY)
     }
 
     companion object {
-        /**
-         * 初回起動時や設定未初期化時に、デフォルト値を一括適用します。
-         * 物理キーボードの有無による動的な判定を XML のデフォルト値より優先させます。
-         */
-        @JvmStatic
+        private val SHIFT_SHORTCUT_KEYS = setOf(
+            KeyEvent.KEYCODE_SPACE,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_TAB,
+            KeyEvent.KEYCODE_DEL
+        )
+
+        private val ENGINE_SYMBOL_CHARS = setOf('.', ',', '/', '>', '<', '?', '-', '~', '[', ']')
+
         fun setupDefaultPreferences(context: Context?) {
             if (context == null) return
             val prefs = PreferenceManager.getDefaultSharedPreferences(context)
 
-            // 1. 動的なデフォルト判定（XMLの static な値より先に処理して優先させる）
             if (!prefs.contains(PrefKeys.KEYBOARD_TYPE)) {
                 prefs.edit().putString(PrefKeys.KEYBOARD_TYPE, PrefKeys.KEYBOARD_TYPE_QWERTY).apply()
             }
 
-            // 2. その他の静的なデフォルト値を XML から適用（既存の設定は壊さない）
             PreferenceManager.setDefaultValues(context, R.xml.root_preferences, false)
             PreferenceManager.setDefaultValues(context, R.xml.preferences_display, false)
             PreferenceManager.setDefaultValues(context, R.xml.preferences_physical_keyboard, false)
             PreferenceManager.setDefaultValues(context, R.xml.preferences_screen_keyboard, false)
         }
 
-        /**
-         * キーボードのテーマ設定（システム設定に従う/ダーク/ライト）に基づいて、
-         * 適切な UIMode（Night Mode）を適用したコンテキストを生成して返します。
-         *
-         * @param context 元のコンテキスト
-         * @return テーマが適用されたコンテキスト
-         */
-        @JvmStatic
         fun getThemedContext(context: Context): Context {
             val prefs = PreferenceManager.getDefaultSharedPreferences(context)
             val themeMode = prefs.getString(PrefKeys.KEYBOARD_THEME, "auto")
+            if ("auto" == themeMode) return context
 
-            if ("auto" == themeMode) {
-                return context
-            }
-
-            val config = Configuration(context.resources.configuration)
-            if ("dark" == themeMode) {
-                config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
-            } else if ("light" == themeMode) {
-                config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+            val config = Configuration(context.resources.configuration).apply {
+                uiMode = when (themeMode) {
+                    "dark" -> (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+                    "light" -> (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+                    else -> uiMode
+                }
             }
             return context.createConfigurationContext(config)
         }

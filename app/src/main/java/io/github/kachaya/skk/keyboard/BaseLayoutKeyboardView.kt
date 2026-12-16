@@ -20,55 +20,50 @@ import io.github.kachaya.skk.R
 abstract class BaseLayoutKeyboardView : KeyboardView {
 
     /** 通常（小文字）レイアウトの定義。 */
-    protected var mNormalLayout: Array<Array<KeyConfig>>? = null
+    protected var normalLayout: Array<Array<KeyConfig>>? = null
     /** シフト（大文字）レイアウトの定義。 */
-    protected var mShiftLayout: Array<Array<KeyConfig>>? = null
+    protected var shiftLayout: Array<Array<KeyConfig>>? = null
     /** 記号レイアウトの定義。 */
-    protected var mSymbolLayout: Array<Array<KeyConfig>>? = null
+    protected var symbolLayout: Array<Array<KeyConfig>>? = null
     /** 現在画面に構築されているレイアウト。 */
-    protected var mCurrentLayout: Array<Array<KeyConfig>>? = null
+    protected var currentLayout: Array<Array<KeyConfig>>? = null
 
     /** レイアウトのベースキー名。 */
-    protected var mBaseKey: String
+    protected val baseKey: String
 
-    /** 1行あたりの高さ。 */
-    protected var mRowHeight: Int = 0
+    /** 1行あたりの高さ（ピクセル）。変更時にキーボードを再構築します。 */
+    override var rowHeight: Int = 0
+        set(value) {
+            if (field != value) {
+                field = value
+                rebuildKeys()
+            }
+        }
+
     /** 現在の Shift 状態。 */
-    protected var mIsShifted: Boolean = false
+    protected var isShifted: Boolean = false
     /** 現在の Shift ロック状態。 */
-    protected var mIsShiftLocked: Boolean = false
+    protected var isShiftLocked: Boolean = false
     /** 現在の Control 状態。 */
-    protected var mIsControl: Boolean = false
+    protected var isControl: Boolean = false
     /** 現在の 記号レイアウト 状態。 */
-    protected var mIsSymbol: Boolean = false
+    protected var isSymbol: Boolean = false
 
     /** リピート入力用のハンドラ。 */
-    protected val mRepeatHandler = Handler(Looper.getMainLooper())
+    protected val repeatHandler = Handler(Looper.getMainLooper())
     /** リピート実行タスク。 */
-    protected var mRepeatRunnable: Runnable? = null
+    protected var repeatRunnable: Runnable? = null
 
     constructor(context: Context, baseKey: String) : super(context) {
-        mBaseKey = baseKey
+        this.baseKey = baseKey
         orientation = VERTICAL
         readPrefs()
     }
 
     constructor(context: Context, attrs: AttributeSet?, baseKey: String) : super(context, attrs) {
-        mBaseKey = baseKey
+        this.baseKey = baseKey
         orientation = VERTICAL
         readPrefs()
-    }
-
-    /**
-     * 行の高さを設定し、キーボードを再構築します。
-     *
-     * @param height 行の高さ（ピクセル）
-     */
-    override fun setRowHeight(height: Int) {
-        if (mRowHeight != height) {
-            mRowHeight = height
-            buildKeyboard()
-        }
     }
 
     /**
@@ -77,12 +72,12 @@ abstract class BaseLayoutKeyboardView : KeyboardView {
     override fun readPrefs() {
         super.readPrefs()
 
-        if (mRowHeight <= 0) {
-            mRowHeight = resources.getDimension(R.dimen.button_height).toInt()
+        if (rowHeight <= 0) {
+            rowHeight = resources.getDimension(R.dimen.button_height).toInt()
         }
-        mNormalLayout = loadIndependentLayout(mBaseKey, "_normal", DefaultLayouts.get(context, "${mBaseKey}_normal"))
-        mShiftLayout = loadIndependentLayout(mBaseKey, "_shift", DefaultLayouts.get(context, "${mBaseKey}_shift"))
-        mSymbolLayout = loadIndependentLayout(mBaseKey, "_symbol", DefaultLayouts.get(context, "${mBaseKey}_symbol"))
+        normalLayout = loadIndependentLayout(baseKey, "_normal", DefaultLayouts.get(context, "${baseKey}_normal"))
+        shiftLayout = loadIndependentLayout(baseKey, "_shift", DefaultLayouts.get(context, "${baseKey}_shift"))
+        symbolLayout = loadIndependentLayout(baseKey, "_symbol", DefaultLayouts.get(context, "${baseKey}_symbol"))
 
         updateLayout()
     }
@@ -91,8 +86,7 @@ abstract class BaseLayoutKeyboardView : KeyboardView {
      * 指定されたサフィックスを持つレイアウトファイルを読み込みます。
      */
     protected fun loadIndependentLayout(baseKey: String, suffix: String, defaultLayout: String?): Array<Array<KeyConfig>> {
-        val key = baseKey + suffix
-        val layoutStr = LayoutManager.loadLayout(context, key, defaultLayout)
+        val layoutStr = LayoutManager.loadLayout(context, baseKey + suffix, defaultLayout)
         return KeyConfig.layoutFromAnyString(layoutStr)
     }
 
@@ -102,14 +96,14 @@ abstract class BaseLayoutKeyboardView : KeyboardView {
      * @param state 新しい状態
      */
     override fun updateState(state: KeyboardState) {
-        val layoutChanged = mIsShifted != state.shifted ||
-            mIsShiftLocked != state.shiftLocked ||
-            mIsControl != state.control ||
-            mIsSymbol != state.symbol
-        mIsShifted = state.shifted
-        mIsShiftLocked = state.shiftLocked
-        mIsControl = state.control
-        mIsSymbol = state.symbol
+        val layoutChanged = isShifted != state.shifted ||
+            isShiftLocked != state.shiftLocked ||
+            isControl != state.control ||
+            isSymbol != state.symbol
+        isShifted = state.shifted
+        isShiftLocked = state.shiftLocked
+        isControl = state.control
+        isSymbol = state.symbol
 
         if (layoutChanged) {
             updateLayout()
@@ -121,14 +115,14 @@ abstract class BaseLayoutKeyboardView : KeyboardView {
      */
     protected fun updateLayout() {
         val nextLayout = when {
-            mIsSymbol && !mSymbolLayout.isNullOrEmpty() -> mSymbolLayout
-            mIsShifted -> mShiftLayout
-            else -> mNormalLayout
+            isSymbol && !symbolLayout.isNullOrEmpty() -> symbolLayout
+            isShifted -> shiftLayout
+            else -> normalLayout
         }
 
-        if (mCurrentLayout !== nextLayout) {
-            mCurrentLayout = nextLayout
-            buildKeyboard()
+        if (currentLayout !== nextLayout) {
+            currentLayout = nextLayout
+            rebuildKeys()
         } else {
             updateKeyStates()
         }
@@ -138,41 +132,36 @@ abstract class BaseLayoutKeyboardView : KeyboardView {
      * 現在のレイアウト定義に基づき、Button ビューを生成・配置してキーボード UI を構築します。
      */
     @SuppressLint("ClickableViewAccessibility")
-    protected fun buildKeyboard() {
+    protected fun rebuildKeys() {
         removeAllViews()
 
-        val currentLayout = mCurrentLayout ?: return
+        val layout = currentLayout ?: return
 
-        for (rowConfig in currentLayout) {
-            val row = LinearLayout(context)
-            row.orientation = HORIZONTAL
-            addView(row, LayoutParams(LayoutParams.MATCH_PARENT, mRowHeight))
+        for (rowConfig in layout) {
+            val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+            addView(row, LayoutParams(LayoutParams.MATCH_PARENT, rowHeight))
 
             for (config in rowConfig) {
-                if (config.code == KeyConfig.CODE_GAP || "GAP" == config.label) {
-                    val gapView = View(context)
-                    row.addView(gapView, LayoutParams(0, LayoutParams.MATCH_PARENT, config.weight))
+                if (config.code == KeyConfig.CODE_GAP || config.label == "GAP") {
+                    row.addView(View(context), LayoutParams(0, LayoutParams.MATCH_PARENT, config.weight))
                     continue
                 }
 
-                val b = KeyViewFactory.createKeyButton(context, config)
-                if (config.isRepeatable()) {
-                    setupRepeatKey(b, config)
+                val button = KeyViewFactory.createKeyButton(context, config)
+                if (config.isRepeatable) {
+                    setupRepeatKey(button, config)
                 } else {
-                    b.setOnTouchListener { v, event ->
+                    button.setOnTouchListener { v, event ->
                         if (event.action == MotionEvent.ACTION_DOWN) {
                             performHapticFeedback(v)
                         }
                         false
                     }
-                    b.setOnClickListener { v ->
-                        val tagConfig = v.tag as? KeyConfig
-                        if (tagConfig != null) {
-                            mListener?.onKey(tagConfig)
-                        }
+                    button.setOnClickListener { v ->
+                        (v.tag as? KeyConfig)?.let { onKeyActionListener?.onKey(it) }
                     }
                 }
-                row.addView(b, LayoutParams(0, LayoutParams.MATCH_PARENT, config.weight))
+                row.addView(button, LayoutParams(0, LayoutParams.MATCH_PARENT, config.weight))
             }
         }
         updateKeyStates()
@@ -185,12 +174,12 @@ abstract class BaseLayoutKeyboardView : KeyboardView {
         for (i in 0 until childCount) {
             val row = getChildAt(i) as? LinearLayout ?: continue
             for (j in 0 until row.childCount) {
-                val b = row.getChildAt(j) as? Button ?: continue
-                val config = b.tag as? KeyConfig ?: continue
+                val button = row.getChildAt(j) as? Button ?: continue
+                val config = button.tag as? KeyConfig ?: continue
                 when (config.code) {
-                    KeyConfig.CODE_SHIFT -> b.isSelected = mIsShifted
-                    KeyConfig.CODE_CTRL -> b.isSelected = mIsControl
-                    KeyConfig.CODE_SYM -> b.isSelected = mIsSymbol
+                    KeyConfig.CODE_SHIFT -> button.isSelected = isShifted
+                    KeyConfig.CODE_CTRL -> button.isSelected = isControl
+                    KeyConfig.CODE_SYM -> button.isSelected = isSymbol
                 }
             }
         }
@@ -200,21 +189,21 @@ abstract class BaseLayoutKeyboardView : KeyboardView {
      * 指定されたボタンに対して、リピート入力（長押しによる連続発火）の挙動を設定します。
      */
     @SuppressLint("ClickableViewAccessibility")
-    protected fun setupRepeatKey(b: Button, config: KeyConfig) {
-        b.setOnTouchListener { v, event ->
+    protected fun setupRepeatKey(button: Button, config: KeyConfig) {
+        button.setOnTouchListener { v, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     performHapticFeedback(v)
-                    mRepeatRunnable?.let { mRepeatHandler.removeCallbacks(it) }
+                    repeatRunnable?.let { repeatHandler.removeCallbacks(it) }
                     val runnable = object : Runnable {
                         override fun run() {
-                            mListener?.onKey(config)
-                            mRepeatHandler.postDelayed(this, 50)
+                            onKeyActionListener?.onKey(config)
+                            repeatHandler.postDelayed(this, 50)
                         }
                     }
-                    mRepeatRunnable = runnable
-                    mListener?.onKey(config)
-                    mRepeatHandler.postDelayed(runnable, 500)
+                    repeatRunnable = runnable
+                    onKeyActionListener?.onKey(config)
+                    repeatHandler.postDelayed(runnable, 500)
                     v.isPressed = true
                     true
                 }
@@ -223,9 +212,9 @@ abstract class BaseLayoutKeyboardView : KeyboardView {
                     if (event.action == MotionEvent.ACTION_UP) {
                         v.performClick()
                     }
-                    mRepeatRunnable?.let {
-                        mRepeatHandler.removeCallbacks(it)
-                        mRepeatRunnable = null
+                    repeatRunnable?.let {
+                        repeatHandler.removeCallbacks(it)
+                        repeatRunnable = null
                     }
                     v.isPressed = false
                     true

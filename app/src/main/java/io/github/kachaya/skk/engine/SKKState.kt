@@ -6,38 +6,30 @@ package io.github.kachaya.skk.engine
  * 直接入力（Direct）、見出し語入力中（▽）、変換中（▼）などの状態遷移と、
  * それぞれの状態におけるキーイベントの解釈を Strategy パターンで管理します。
  */
-interface SKKState {
+sealed interface SKKState {
     // --- 状態フラグ ---
 
     /**
-     * この状態が一時的な入力状態（▽, ▼等）であり、最終的に確定操作（Enter等）が必要かどうかを判定します。
-     *
-     * @return 一時的な状態なら true
+     * この状態が一時的な入力状態（▽, ▼等）であり、最終的に確定操作（Enter等）が必要かどうか。
      */
-    fun isTransient(): Boolean
+    val isTransient: Boolean
 
     /**
-     * 現在、候補リストから変換候補を選択中（▼）かどうかを判定します。
-     *
-     * @return 候補選択中なら true
+     * 現在、候補リストから変換候補を選択中（▼）かどうか。
      */
-    fun isConverting(): Boolean
+    val isConverting: Boolean
 
     // --- メタ情報 ---
 
     /**
-     * 現在の状態を示すシンボルテキスト（▽, ▼等）を取得します。
-     *
-     * @return 状態表示テキスト、または null
+     * 現在の状態を示すシンボルテキスト（▽, ▼等）。表示しない場合は null。
      */
-    fun getText(): String?
+    val text: String?
 
     /**
-     * 現在の状態を示すアイコンの種類を取得します。
-     *
-     * @return アイコンの種類
+     * 現在の状態を示すアイコンの種類。
      */
-    fun getIcon(): SKKIcon
+    val icon: SKKIcon
 
     // --- キー入力処理 ---
 
@@ -100,14 +92,14 @@ interface SKKState {
      *
      * @param context SKK エンジンのコンテキスト
      */
-    fun onEnterState(context: SKKEngine)
+    fun onEnterState(context: SKKEngine) {}
 
     /**
      * この状態から別の状態へ遷移する直前のクリーンアップ処理を行います。
      *
      * @param context SKK エンジンのコンテキスト
      */
-    fun onExitState(context: SKKEngine)
+    fun onExitState(context: SKKEngine) {}
 
     // --- テキスト入力処理 ---
 
@@ -119,7 +111,7 @@ interface SKKState {
      * @param isUpper 大文字入力（Shift 押下）されたかどうか
      * @return 拡張コマンドとして処理された場合は true
      */
-    fun processRomajiExtension(context: SKKEngine, text: String?, isUpper: Boolean): Boolean
+    fun processRomajiExtension(context: SKKEngine, text: String?, isUpper: Boolean): Boolean = false
 
     /**
      * 変換確定したテキスト（かな・記号等）を受け取り、バッファへの追加やエディタへの送信を行います。
@@ -136,7 +128,7 @@ interface SKKState {
      *
      * @param context SKK エンジンのコンテキスト
      */
-    fun onFinishRomaji(context: SKKEngine)
+    fun onFinishRomaji(context: SKKEngine) {}
 
     // --- 削除・キャンセル ---
 
@@ -153,14 +145,14 @@ interface SKKState {
      *
      * @param context SKK エンジンのコンテキスト
      */
-    fun beforeBackspace(context: SKKEngine)
+    fun beforeBackspace(context: SKKEngine) {}
 
     /**
      * バックスペース処理が実行された直後に呼び出されます。状態の自動差し戻し等に使用します。
      *
      * @param context SKK エンジンのコンテキスト
      */
-    fun afterBackspace(context: SKKEngine)
+    fun afterBackspace(context: SKKEngine) {}
 
     /**
      * 現在の入力操作（変換中等）を中断し、前の状態に戻します。

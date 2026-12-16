@@ -32,67 +32,60 @@ class Stroke(private val dictionary: List<DictionaryEntry>) {
     fun recognize(path: Path): Int {
         // 1. Path → 固定数の点列にリサンプリング
         val pts = PathSampler.sample(path)
-        if (pts.size < 2) {
-            return 0
-        }
+        if (pts.size < 2 || dictionary.isEmpty()) return 0
 
         // 2. 前処理（座標の正規化）
         val norm = Preprocessor.normalize(pts)
 
-        // 3. 特徴抽出（方向配列、角の数、正規化空間での全長、移動距離（累積および変位）、始点終点間距離などの幾何学的特徴を抽出します。）
+        // 3. 特徴抽出
         val fv = FeatureExtractor.extract(norm)
 
-        // 4. 辞書検索（フィルタリングなし：全件をスコアリング対象とする）
-        val candidates = ArrayList(dictionary)
-        if (candidates.isEmpty()) return 0
-
-        // 5. 残った候補からスコア（不一致度）で最終判定
-        data class ScoredEntry(val entry: DictionaryEntry, val score: Double) : Comparable<ScoredEntry> {
-            override fun compareTo(other: ScoredEntry): Int = score.compareTo(other.score)
+        // 4. 辞書検索とスコアリング（不一致度が最小の候補を選択）
+        val bestEntry = dictionary.minByOrNull { entry ->
+            val n = min(fv.dir.size, entry.fv.dir.size)
+            if (n <= 0) {
+                0.0
+            } else {
+                var dirDiffSum = 0.0
+                for (i in 0 until n) {
+                    dirDiffSum += dirDist(fv.dir[i], entry.fv.dir[i])
+                }
+                dirDiffSum / n
+            }
         }
 
-        val scoredEntries = candidates.map { e ->
-            var dirDiffSum = 0.0
-            val n = min(fv.dir.size, e.fv.dir.size)
-            for (i in 0 until n) {
-                dirDiffSum += dirDist(fv.dir[i], e.fv.dir[i])
-            }
-            val avgDirDiff = if (n > 0) dirDiffSum / n else 0.0
-            ScoredEntry(e, avgDirDiff)
-        }.sorted()
-
-        return scoredEntries.firstOrNull()?.entry?.code ?: 0
+        return bestEntry?.code ?: 0
     }
 
     /**
      * 辞書に含まれる一つのエントリ（文字コードと特徴量）を表すクラスです。
      */
-    class DictionaryEntry(
+    data class DictionaryEntry(
         /** 文字コード（UnicodeまたはKey定数） */
-        @JvmField val code: Int,
+        val code: Int,
         /** その文字に対応するジェスチャの特徴量 */
-        @JvmField val fv: FeatureVector
+        val fv: FeatureVector
     )
 
     /**
      * ジェスチャから抽出された幾何学的な特徴量を保持するクラスです。
      */
-    class FeatureVector {
+    class FeatureVector(
         /** 各区間の量子化された方向インデックス（0〜DIRECTION_COUNT-1） */
-        @JvmField var dir: IntArray = IntArray(0)
+        var dir: IntArray = IntArray(0),
         /** 正規化された [0, 1] 空間での軌跡の全長 */
-        @JvmField var normalizedLength: Double = 0.0
+        var normalizedLength: Double = 0.0,
         /** 始点の移動方向インデックス */
-        @JvmField var startDir: Int = 0
+        var startDir: Int = 0,
         /** 終点の移動方向インデックス */
-        @JvmField var endDir: Int = 0
+        var endDir: Int = 0,
         /** 始点と終点の直線距離。閉じ具合の指標になります（'o'と'c'の区別など） */
-        @JvmField var startEndDist: Double = 0.0
+        var startEndDist: Double = 0.0,
         /** X方向の総移動距離（絶対値の和）。往復運動の強さを示します（'c'と'e'の区別など） */
-        @JvmField var travelX: Double = 0.0
+        var travelX: Double = 0.0,
         /** Y方向の総移動距離（絶対値の和） */
-        @JvmField var travelY: Double = 0.0
-    }
+        var travelY: Double = 0.0
+    )
 
     /**
      * 軌跡（点列）の前処理を行う内部クラスです。
@@ -107,7 +100,6 @@ class Stroke(private val dictionary: List<DictionaryEntry>) {
          * @param pts 元の点列
          * @return 正規化された点列
          */
-        @JvmStatic
         fun normalize(pts: List<PointF>): List<PointF> {
             var minX = Float.MAX_VALUE
             var minY = Float.MAX_VALUE
@@ -123,15 +115,19 @@ class Stroke(private val dictionary: List<DictionaryEntry>) {
             val h = maxY - minY
             val scaleX: Float
             val scaleY: Float
-            if (w < h / 3.0f) {
-                scaleX = 1.0f / max(h, 1e-9f)
-                scaleY = scaleX
-            } else if (h < w / 3.0f) {
-                scaleX = 1.0f / max(w, 1e-9f)
-                scaleY = scaleX
-            } else {
-                scaleX = 1.0f / max(w, 1e-9f)
-                scaleY = 1.0f / max(h, 1e-9f)
+            when {
+                w < h / 3.0f -> {
+                    scaleX = 1.0f / max(h, 1e-9f)
+                    scaleY = scaleX
+                }
+                h < w / 3.0f -> {
+                    scaleX = 1.0f / max(w, 1e-9f)
+                    scaleY = scaleX
+                }
+                else -> {
+                    scaleX = 1.0f / max(w, 1e-9f)
+                    scaleY = 1.0f / max(h, 1e-9f)
+                }
             }
             return pts.map { p -> PointF((p.x - minX) * scaleX, (p.y - minY) * scaleY) }
         }
@@ -147,32 +143,33 @@ class Stroke(private val dictionary: List<DictionaryEntry>) {
          * @param pts 正規化済みの点列
          * @return 抽出された特徴ベクトル
          */
-        @JvmStatic
         fun extract(pts: List<PointF>): FeatureVector {
-            val fv = FeatureVector()
             val n = pts.size - 1
-            fv.dir = IntArray(n)
-            val ang = DoubleArray(n)
             val bucketSize = 360.0 / DIRECTION_COUNT
-            for (i in 0 until n) {
-                ang[i] = atan2((pts[i + 1].y - pts[i].y).toDouble(), (pts[i + 1].x - pts[i].x).toDouble())
-                val deg = (Math.toDegrees(ang[i]) + 360) % 360
-                fv.dir[i] = (((deg + bucketSize / 2.0) % 360) / bucketSize).toInt()
+            val dir = IntArray(n) { i ->
+                val angle = atan2((pts[i + 1].y - pts[i].y).toDouble(), (pts[i + 1].x - pts[i].x).toDouble())
+                val deg = (Math.toDegrees(angle) + 360) % 360
+                (((deg + bucketSize / 2.0) % 360) / bucketSize).toInt()
             }
-            fv.normalizedLength = 0.0
-            fv.travelX = 0.0
-            fv.travelY = 0.0
+            var normalizedLength = 0.0
+            var travelX = 0.0
+            var travelY = 0.0
             for (i in 0 until n) {
                 val dx = pts[i + 1].x - pts[i].x
                 val dy = pts[i + 1].y - pts[i].y
-                fv.normalizedLength += hypot(dx.toDouble(), dy.toDouble())
-                fv.travelX += abs(dx)
-                fv.travelY += abs(dy)
+                normalizedLength += hypot(dx.toDouble(), dy.toDouble())
+                travelX += abs(dx)
+                travelY += abs(dy)
             }
-            fv.startDir = if (fv.dir.isNotEmpty()) fv.dir[0] else 0
-            fv.endDir = if (fv.dir.isNotEmpty()) fv.dir[fv.dir.size - 1] else 0
-            fv.startEndDist = hypot((pts[0].x - pts[n].x).toDouble(), (pts[0].y - pts[n].y).toDouble())
-            return fv
+            return FeatureVector(
+                dir = dir,
+                normalizedLength = normalizedLength,
+                startDir = dir.firstOrNull() ?: 0,
+                endDir = dir.lastOrNull() ?: 0,
+                startEndDist = hypot((pts[0].x - pts[n].x).toDouble(), (pts[0].y - pts[n].y).toDouble()),
+                travelX = travelX,
+                travelY = travelY
+            )
         }
     }
 
@@ -187,22 +184,18 @@ class Stroke(private val dictionary: List<DictionaryEntry>) {
          * @param path 入力された軌跡
          * @return PointF のリスト
          */
-        @JvmStatic
         fun sample(path: Path): List<PointF> {
-            val pts = ArrayList<PointF>(DEFAULT_SAMPLING_COUNT)
             val pm = PathMeasure(path, false)
-            val length = pm.length
-            val interval = length / (DEFAULT_SAMPLING_COUNT - 1)
+            val interval = pm.length / (DEFAULT_SAMPLING_COUNT - 1)
             val pos = FloatArray(2)
-            for (i in 0 until DEFAULT_SAMPLING_COUNT) {
+            return List(DEFAULT_SAMPLING_COUNT) { i ->
                 pm.getPosTan(i * interval, pos, null)
-                pts.add(PointF(pos[0], pos[1]))
+                PointF(pos[0], pos[1])
             }
-            return pts
         }
     }
 
-    private class RawEntry(val a: Int, val n: Int, val p: Int, val svg: String)
+    private data class RawEntry(val a: Int, val n: Int, val p: Int, val svg: String)
 
     companion object {
         /** 方向の量子化分割数。360度をこの数で分割します（現在は16方向、22.5度刻み）。 */
@@ -210,14 +203,14 @@ class Stroke(private val dictionary: List<DictionaryEntry>) {
         /** デフォルトのサンプリング点数。複雑なジェスチャも十分に表現可能な値です。 */
         const val DEFAULT_SAMPLING_COUNT = 32
         /** アルファベット辞書のリスト */
-        @JvmField val ALPHABET_DIC: MutableList<DictionaryEntry> = ArrayList()
+        val ALPHABET_DIC: MutableList<DictionaryEntry> = mutableListOf()
         /** 数字辞書のリスト */
-        @JvmField val NUMERIC_DIC: MutableList<DictionaryEntry> = ArrayList()
+        val NUMERIC_DIC: MutableList<DictionaryEntry> = mutableListOf()
         /** 記号辞書のリスト */
-        @JvmField val PUNCTUATION_DIC: MutableList<DictionaryEntry> = ArrayList()
+        val PUNCTUATION_DIC: MutableList<DictionaryEntry> = mutableListOf()
 
         init {
-            val source = arrayOf(
+            val source = listOf(
                 RawEntry('i'.code, '1'.code, '\''.code, "m 6,1 v 10"),
                 RawEntry(KeyConfig.CODE_SHIFT, 0, '!'.code, "m 6,11 v -10"),
                 RawEntry(KeyConfig.CODE_SPACE, KeyConfig.CODE_SPACE, '-'.code, "m 1,6 h 10"),
@@ -253,7 +246,6 @@ class Stroke(private val dictionary: List<DictionaryEntry>) {
                 RawEntry('k'.code, 0, '+'.code, "m 10,1 c 0,0 -3,7 -6,7 -2,0 -2,-2 -2,-2 0,0 0,-2 2,-2 3,0 6,7 6,7"),
                 RawEntry('k'.code, 0, '+'.code, "m 11,3 c 0,0 -4,5 -7,5 -4,0 -4,-4 0,-4 3,0 7,5 7,5"),
                 RawEntry('l'.code, '4'.code, '('.code, "m 2,1 v 8 c 0,1 1,2 2,2 h 6"),
-                RawEntry('l'.code, '4'.code, '('.code, "m 3,2 v 4 c 0,0 0,2 2,2 h 4"),
                 RawEntry('m'.code, 0, 0, "m 2,11 c 0,0 0,-10 2,-10 2,0 2,6 2,6 0,0 0,-6 2,-6 2,0 2,10 2,10"),
                 RawEntry('m'.code, 0, 0, "m 2,1 v 10 c 0,0 0,-10 2,-10 2,0 2,6 2,6 0,0 0,-6 2,-6 2,0 2,10 2,10"),
                 RawEntry('n'.code, 0, '"'.code, "m 2,11 v -9 c 0,-1 1,-1 2,0 l 4,8 c 1,1 2,1 2,0 l 0,-9"),

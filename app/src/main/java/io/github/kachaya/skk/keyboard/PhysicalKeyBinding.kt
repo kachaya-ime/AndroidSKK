@@ -8,20 +8,19 @@ import androidx.preference.PreferenceManager
 /**
  * 日本語物理キーボード固有のモード切替キー（半角/全角、Fn+Q、英数、かな等）の割り当てを管理するクラスです。
  *
- * @param keyCode キーコード
- * @param metaState メタキー状態（例: KeyEvent.META_FUNCTION_ON）
+ * @property keyCode キーコード
+ * @property metaState メタキー状態（例: KeyEvent.META_FUNCTION_ON）
  */
-class PhysicalKeyBinding @JvmOverloads constructor(
+data class PhysicalKeyBinding(
     val keyCode: Int,
     val metaState: Int = 0
 ) {
 
     /**
      * 未設定状態かどうかを判定します。
-     *
-     * @return 未設定の場合は true
      */
-    fun isUnset(): Boolean = keyCode == 0
+    val isUnset: Boolean
+        get() = keyCode == 0
 
     /**
      * キーイベントがこのキーバインドに一致するか判定します。
@@ -30,19 +29,9 @@ class PhysicalKeyBinding @JvmOverloads constructor(
      * @return 一致する場合は true
      */
     fun matches(event: KeyEvent): Boolean {
-        if (isUnset()) {
-            return false
-        }
-        if (event.keyCode != keyCode) {
-            return false
-        }
+        if (isUnset || event.keyCode != keyCode) return false
         val eventMeta = getNormalizedMetaState(event)
-        val targetMeta = metaState and (
-            KeyEvent.META_FUNCTION_ON or
-                KeyEvent.META_ALT_ON or
-                KeyEvent.META_CTRL_ON or
-                KeyEvent.META_SHIFT_ON
-            )
+        val targetMeta = metaState and SUPPORTED_META_MASK
         return eventMeta == targetMeta
     }
 
@@ -51,43 +40,33 @@ class PhysicalKeyBinding @JvmOverloads constructor(
      *
      * @return シリアライズ文字列
      */
-    fun serialize(): String {
-        if (metaState == 0) {
-            return keyCode.toString()
-        }
-        return "$keyCode:$metaState"
-    }
+    fun serialize(): String = if (metaState == 0) keyCode.toString() else "$keyCode:$metaState"
 
     /**
-     * 画面表示用のラベルを取得します。
-     *
-     * @return 表示用文字列（例: "Fn + Q", "半角/全角"）
+     * 画面表示用のラベル（例: "Fn + Q", "半角/全角"）。
      */
-    fun getDisplayLabel(): String {
-        if (isUnset()) {
-            return "未設定"
+    val displayLabel: String
+        get() {
+            if (isUnset) return "未設定"
+            return buildString {
+                if ((metaState and KeyEvent.META_FUNCTION_ON) != 0) append("Fn + ")
+                if ((metaState and KeyEvent.META_ALT_ON) != 0) append("Alt + ")
+                if ((metaState and KeyEvent.META_CTRL_ON) != 0) append("Ctrl + ")
+                if ((metaState and KeyEvent.META_SHIFT_ON) != 0) append("Shift + ")
+                append(getSingleKeyLabel(keyCode))
+            }
         }
-        val sb = StringBuilder()
-        if ((metaState and KeyEvent.META_FUNCTION_ON) != 0) {
-            sb.append("Fn + ")
-        }
-        if ((metaState and KeyEvent.META_ALT_ON) != 0) {
-            sb.append("Alt + ")
-        }
-        if ((metaState and KeyEvent.META_CTRL_ON) != 0) {
-            sb.append("Ctrl + ")
-        }
-        if ((metaState and KeyEvent.META_SHIFT_ON) != 0) {
-            sb.append("Shift + ")
-        }
-        sb.append(getSingleKeyLabel(keyCode))
-        return sb.toString()
-    }
 
     companion object {
         const val KEY_TOGGLE_EN_JP = "physical_key_toggle_en_jp"
         const val KEY_JAPANESE_MODE = "physical_key_japanese_mode"
         const val KEY_ENGLISH_MODE = "physical_key_english_mode"
+
+        private const val SUPPORTED_META_MASK =
+            KeyEvent.META_FUNCTION_ON or
+                KeyEvent.META_ALT_ON or
+                KeyEvent.META_CTRL_ON or
+                KeyEvent.META_SHIFT_ON
 
         /**
          * KeyEvent からサポートされている修飾キー（Fn, Alt, Ctrl, Shift）の状態を抽出し、標準化されたメタフラグを返します。
@@ -95,7 +74,6 @@ class PhysicalKeyBinding @JvmOverloads constructor(
          * @param event KeyEvent
          * @return 正規化されたメタフラグ
          */
-        @JvmStatic
         fun getNormalizedMetaState(event: KeyEvent): Int {
             var meta = 0
             if (event.isFunctionPressed || (event.metaState and KeyEvent.META_FUNCTION_ON) != 0) {
@@ -119,11 +97,8 @@ class PhysicalKeyBinding @JvmOverloads constructor(
          * @param str シリアライズ文字列
          * @return PhysicalKeyBinding オブジェクト
          */
-        @JvmStatic
         fun deserialize(str: String?): PhysicalKeyBinding {
-            if (str.isNullOrBlank()) {
-                return PhysicalKeyBinding(0)
-            }
+            if (str.isNullOrBlank()) return PhysicalKeyBinding(0)
             return try {
                 val parts = str.trim().split(":")
                 val code = parts[0].toInt()
@@ -140,30 +115,20 @@ class PhysicalKeyBinding @JvmOverloads constructor(
          * @param prefKey 設定キー（例: "physical_key_toggle_en_jp"）
          * @return デフォルトのシリアライズ文字列（「日英切り替えキー」は半角/全角、それ以外は "0"）
          */
-        @JvmStatic
-        fun getDefaultSerialized(prefKey: String?): String {
-            if (KEY_TOGGLE_EN_JP == prefKey) {
-                return KeyEvent.KEYCODE_ZENKAKU_HANKAKU.toString()
-            }
-            return "0"
-        }
+        fun getDefaultSerialized(prefKey: String?): String =
+            if (prefKey == KEY_TOGGLE_EN_JP) KeyEvent.KEYCODE_ZENKAKU_HANKAKU.toString() else "0"
 
         /**
          * SharedPreferences からキーバインド設定を読み込みます（デフォルト値は設定キーに応じて自動選択）。
          */
-        @JvmStatic
-        fun load(prefs: SharedPreferences, prefKey: String): PhysicalKeyBinding {
-            return load(prefs, prefKey, getDefaultSerialized(prefKey))
-        }
+        fun load(prefs: SharedPreferences, prefKey: String): PhysicalKeyBinding =
+            load(prefs, prefKey, getDefaultSerialized(prefKey))
 
         /**
          * Context 経由で SharedPreferences からキーバインド設定を読み込みます（デフォルト値は設定キーに応じて自動選択）。
          */
-        @JvmStatic
-        fun load(context: Context, prefKey: String): PhysicalKeyBinding {
-            val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-            return load(prefs, prefKey)
-        }
+        fun load(context: Context, prefKey: String): PhysicalKeyBinding =
+            load(PreferenceManager.getDefaultSharedPreferences(context), prefKey)
 
         /**
          * SharedPreferences からキーバインド設定を読み込みます。
@@ -173,28 +138,23 @@ class PhysicalKeyBinding @JvmOverloads constructor(
          * @param defaultSerializedValue デフォルトのシリアライズ文字列
          * @return PhysicalKeyBinding オブジェクト
          */
-        @JvmStatic
-        fun load(prefs: SharedPreferences, prefKey: String, defaultSerializedValue: String?): PhysicalKeyBinding {
-            val value = prefs.getString(prefKey, defaultSerializedValue)
-            return deserialize(value)
-        }
+        fun load(prefs: SharedPreferences, prefKey: String, defaultSerializedValue: String?): PhysicalKeyBinding =
+            deserialize(prefs.getString(prefKey, defaultSerializedValue))
 
         /**
          * Context 経由で SharedPreferences からキーバインド設定を読み込みます。
          */
-        @JvmStatic
-        fun load(context: Context, prefKey: String, defaultSerializedValue: String?): PhysicalKeyBinding {
-            val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-            return load(prefs, prefKey, defaultSerializedValue)
-        }
+        fun load(context: Context, prefKey: String, defaultSerializedValue: String?): PhysicalKeyBinding =
+            load(PreferenceManager.getDefaultSharedPreferences(context), prefKey, defaultSerializedValue)
 
         /**
          * キーバインド設定を SharedPreferences に保存します。
          */
-        @JvmStatic
         fun save(context: Context, prefKey: String, binding: PhysicalKeyBinding) {
-            val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-            prefs.edit().putString(prefKey, binding.serialize()).apply()
+            PreferenceManager.getDefaultSharedPreferences(context)
+                .edit()
+                .putString(prefKey, binding.serialize())
+                .apply()
         }
 
         /**
@@ -203,7 +163,6 @@ class PhysicalKeyBinding @JvmOverloads constructor(
          * @param keyCode キーコード
          * @return 画面表示用ラベル（例: "半角/全角", "Space", "Backspace", "F1", "↑" 等）
          */
-        @JvmStatic
         fun getSingleKeyLabel(keyCode: Int): String = when (keyCode) {
             // --- 日本語キーボード固有キー ---
             KeyEvent.KEYCODE_ZENKAKU_HANKAKU -> "半角/全角"
@@ -307,18 +266,7 @@ class PhysicalKeyBinding @JvmOverloads constructor(
             KeyEvent.KEYCODE_NUMPAD_ENTER -> "テンキー Enter"
             KeyEvent.KEYCODE_NUMPAD_EQUALS -> "テンキー ="
 
-            else -> {
-                val name = KeyEvent.keyCodeToString(keyCode)
-                if (name != null) {
-                    if (name.startsWith("KEYCODE_")) {
-                        name.substring(8)
-                    } else {
-                        name
-                    }
-                } else {
-                    keyCode.toString()
-                }
-            }
+            else -> KeyEvent.keyCodeToString(keyCode)?.removePrefix("KEYCODE_") ?: keyCode.toString()
         }
     }
 }

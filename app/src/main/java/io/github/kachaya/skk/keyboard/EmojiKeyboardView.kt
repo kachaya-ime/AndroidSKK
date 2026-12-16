@@ -29,25 +29,31 @@ class EmojiKeyboardView @JvmOverloads constructor(
         fun onClose()
     }
 
-    private var mCloseListener: OnCloseListener? = null
-    private var mEmojiGroups: Map<String, List<EmojiParser.EmojiItem>>
-    private var mGroupKeys: List<String>
-    private var mCurrentGroup: String? = null
-    private val mCategoryBarLayout: LinearLayout
-    private val mCategoryScroll: HorizontalScrollView
-    private val mViewPager: ViewPager2
-    private val mPagerAdapter: EmojiPagerAdapter
-    private val mCategoryButtons = ArrayList<Button>()
-    private var mRowHeight: Int = 0
+    var onCloseListener: OnCloseListener? = null
+
+    override var rowHeight: Int = 0
+        set(value) {
+            if (field != value) {
+                field = value
+                pagerAdapter.rowHeight = value
+            }
+        }
+
+    private var emojiGroups: Map<String, List<EmojiParser.EmojiItem>>
+    private var groupKeys: List<String>
+    private var currentGroup: String? = null
+    private val categoryBarLayout: LinearLayout
+    private val categoryScroll: HorizontalScrollView
+    private val viewPager: ViewPager2
+    private val pagerAdapter: EmojiPagerAdapter
+    private val categoryButtons = mutableListOf<Button>()
 
     init {
         orientation = VERTICAL
 
-        mEmojiGroups = EmojiParser.parse(context)
-        mGroupKeys = ArrayList(mEmojiGroups.keys)
-        if (mGroupKeys.isNotEmpty()) {
-            mCurrentGroup = mGroupKeys[0]
-        }
+        emojiGroups = EmojiParser.parse(context)
+        groupKeys = emojiGroups.keys.toList()
+        currentGroup = groupKeys.firstOrNull()
 
         // Top Header Bar: [ HorizontalScrollView (Categories) ] [ Close Button (Fixed Right) ]
         val topBar = LinearLayout(context).apply {
@@ -56,41 +62,39 @@ class EmojiKeyboardView @JvmOverloads constructor(
             setPadding(4, 4, 4, 4)
         }
 
-        mCategoryScroll = HorizontalScrollView(context).apply {
+        categoryScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
         }
-        mCategoryBarLayout = LinearLayout(context).apply {
+        categoryBarLayout = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        mCategoryScroll.addView(
-            mCategoryBarLayout,
+        categoryScroll.addView(
+            categoryBarLayout,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
         )
 
-        val scrollLp = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f)
-        topBar.addView(mCategoryScroll, scrollLp)
+        topBar.addView(categoryScroll, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f))
 
         // Fixed Close Button on the right matching functional keys
+        val closePadH = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, 12f, resources.displayMetrics
+        ).toInt()
+        val closeMarginH = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, 6f, resources.displayMetrics
+        ).toInt()
         val closeBtn = Button(ContextThemeWrapper(context, R.style.FunctionalKeyButton), null, 0).apply {
             text = "閉じる"
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setBackgroundResource(R.drawable.bg_function_button_selector)
-            val closePadH = TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, 12f, resources.displayMetrics
-            ).toInt()
             setPadding(closePadH, 0, closePadH, 0)
-
-            val closeMarginH = TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, 6f, resources.displayMetrics
-            ).toInt()
-            val closeLp = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-            closeLp.setMargins(closeMarginH, 4, closeMarginH, 4)
-            layoutParams = closeLp
+            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                setMargins(closeMarginH, 4, closeMarginH, 4)
+            }
             setOnClickListener { v ->
                 performHapticFeedback(v)
-                mCloseListener?.onClose()
+                onCloseListener?.onClose()
             }
         }
         topBar.addView(closeBtn)
@@ -98,22 +102,21 @@ class EmojiKeyboardView @JvmOverloads constructor(
         addView(topBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         // ViewPager2 for smooth horizontal paging
-        mViewPager = ViewPager2(context)
-        mPagerAdapter = EmojiPagerAdapter()
-        mViewPager.adapter = mPagerAdapter
-
-        mViewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
-            override fun onPageSelected(position: Int) {
-                super.onPageSelected(position)
-                if (position in mGroupKeys.indices) {
-                    mCurrentGroup = mGroupKeys[position]
-                    updateCategorySelection()
+        pagerAdapter = EmojiPagerAdapter()
+        viewPager = ViewPager2(context).apply {
+            adapter = pagerAdapter
+            registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+                override fun onPageSelected(position: Int) {
+                    super.onPageSelected(position)
+                    if (position in groupKeys.indices) {
+                        currentGroup = groupKeys[position]
+                        updateCategorySelection()
+                    }
                 }
-            }
-        })
+            })
+        }
 
-        val vpLp = LayoutParams(LayoutParams.MATCH_PARENT, 0, 1.0f)
-        addView(mViewPager, vpLp)
+        addView(viewPager, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1.0f))
 
         initCategories()
     }
@@ -127,33 +130,21 @@ class EmojiKeyboardView @JvmOverloads constructor(
         return true
     }
 
-    fun setOnCloseListener(listener: OnCloseListener?) {
-        mCloseListener = listener
-    }
-
     @SuppressLint("NotifyDataSetChanged")
     override fun readPrefs() {
         super.readPrefs()
-        mEmojiGroups = EmojiParser.parse(context)
-        mGroupKeys = ArrayList(mEmojiGroups.keys)
-        if (mCurrentGroup == null && mGroupKeys.isNotEmpty()) {
-            mCurrentGroup = mGroupKeys[0]
+        emojiGroups = EmojiParser.parse(context)
+        groupKeys = emojiGroups.keys.toList()
+        if (currentGroup == null) {
+            currentGroup = groupKeys.firstOrNull()
         }
         initCategories()
-        mPagerAdapter.notifyDataSetChanged()
-        val current = mCurrentGroup
-        if (current != null) {
-            val index = mGroupKeys.indexOf(current)
+        pagerAdapter.notifyDataSetChanged()
+        currentGroup?.let { current ->
+            val index = groupKeys.indexOf(current)
             if (index >= 0) {
-                mViewPager.setCurrentItem(index, false)
+                viewPager.setCurrentItem(index, false)
             }
-        }
-    }
-
-    override fun setRowHeight(height: Int) {
-        if (mRowHeight != height) {
-            mRowHeight = height
-            mPagerAdapter.setRowHeight(height)
         }
     }
 
@@ -162,16 +153,16 @@ class EmojiKeyboardView @JvmOverloads constructor(
     }
 
     private fun switchToGroup(groupName: String) {
-        val index = mGroupKeys.indexOf(groupName)
-        if (index in mGroupKeys.indices) {
-            mViewPager.setCurrentItem(index, true)
+        val index = groupKeys.indexOf(groupName)
+        if (index in groupKeys.indices) {
+            viewPager.setCurrentItem(index, true)
         }
     }
 
     private fun initCategories() {
-        mCategoryBarLayout.removeAllViews()
-        mCategoryButtons.clear()
-        if (mEmojiGroups.isEmpty()) return
+        categoryBarLayout.removeAllViews()
+        categoryButtons.clear()
+        if (emojiGroups.isEmpty()) return
 
         val padH = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, 12f, resources.displayMetrics
@@ -180,56 +171,63 @@ class EmojiKeyboardView @JvmOverloads constructor(
             TypedValue.COMPLEX_UNIT_DIP, 6f, resources.displayMetrics
         ).toInt()
 
-        for (groupName in mGroupKeys) {
+        for (groupName in groupKeys) {
             val btn = Button(ContextThemeWrapper(context, R.style.CharacterButton), null, 0).apply {
                 text = groupName
                 isAllCaps = false
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setBackgroundResource(R.drawable.bg_emoji_category_button)
                 setPadding(padH, 0, padH, 0)
-
-                val lp = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-                lp.setMargins(marginH, 4, marginH, 4)
-                layoutParams = lp
-
+                layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(marginH, 4, marginH, 4)
+                }
                 setOnClickListener { v ->
                     performHapticFeedback(v)
                     switchToGroup(groupName)
                 }
             }
 
-            mCategoryBarLayout.addView(btn)
-            mCategoryButtons.add(btn)
+            categoryBarLayout.addView(btn)
+            categoryButtons.add(btn)
         }
         updateCategorySelection()
     }
 
     private fun updateCategorySelection() {
-        for (i in mGroupKeys.indices) {
-            val groupName = mGroupKeys[i]
-            val btn = mCategoryButtons[i]
-            val isSelected = groupName == mCurrentGroup
+        groupKeys.forEachIndexed { index, groupName ->
+            val btn = categoryButtons[index]
+            val isSelected = groupName == currentGroup
             btn.isSelected = isSelected
 
             if (isSelected) {
-                mCategoryScroll.post { mCategoryScroll.smoothScrollTo(btn.left - 50, 0) }
+                categoryScroll.post { categoryScroll.smoothScrollTo(btn.left - 50, 0) }
             }
         }
     }
 
     private inner class EmojiPagerAdapter : RecyclerView.Adapter<PageViewHolder>() {
 
-        private var mRowHeight: Int = 0
-
-        @SuppressLint("NotifyDataSetChanged")
-        fun setRowHeight(height: Int) {
-            if (this.mRowHeight != height) {
-                this.mRowHeight = height
-                notifyDataSetChanged()
+        var rowHeight: Int = 0
+            @SuppressLint("NotifyDataSetChanged")
+            set(value) {
+                if (field != value) {
+                    field = value
+                    notifyDataSetChanged()
+                }
             }
-        }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageViewHolder {
+            val padBottom = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, 24f, parent.context.resources.displayMetrics
+            ).toInt()
+
+            val adapter = EmojiRecyclerViewAdapter(parent.context).apply {
+                rowHeight = this@EmojiPagerAdapter.rowHeight
+                onEmojiClickListener = EmojiRecyclerViewAdapter.OnEmojiClickListener { item ->
+                    onKeyActionListener?.onKey(KeyConfig(item.emoji))
+                }
+            }
+
             val rv = RecyclerView(parent.context).apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -240,40 +238,26 @@ class EmojiKeyboardView @JvmOverloads constructor(
                 setItemViewCacheSize(100)
                 setHasFixedSize(true)
                 clipToPadding = false
-
-                val padBottom = TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_DIP, 24f, parent.context.resources.displayMetrics
-                ).toInt()
                 setPadding(0, 0, 0, padBottom)
+                this.adapter = adapter
             }
-
-            val adapter = EmojiRecyclerViewAdapter(parent.context).apply {
-                setRowHeight(mRowHeight)
-                setOnEmojiClickListener { item ->
-                    mListener?.onKey(KeyConfig(item.emoji))
-                }
-            }
-            rv.adapter = adapter
 
             return PageViewHolder(rv, adapter)
         }
 
         override fun onBindViewHolder(holder: PageViewHolder, position: Int) {
-            if (position in mGroupKeys.indices) {
-                val group = mGroupKeys[position]
-                val items = mEmojiGroups[group]
-                holder.adapter.setRowHeight(mRowHeight)
-                holder.adapter.setItems(items)
+            if (position in groupKeys.indices) {
+                val group = groupKeys[position]
+                holder.adapter.rowHeight = rowHeight
+                holder.adapter.setItems(emojiGroups[group])
             }
         }
 
-        override fun getItemCount(): Int = mGroupKeys.size
+        override fun getItemCount(): Int = groupKeys.size
     }
 
     private class PageViewHolder(
         itemView: View,
         val adapter: EmojiRecyclerViewAdapter
-    ) : RecyclerView.ViewHolder(itemView) {
-        val recyclerView: RecyclerView = itemView as RecyclerView
-    }
+    ) : RecyclerView.ViewHolder(itemView)
 }

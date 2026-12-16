@@ -40,12 +40,7 @@ enum class ShortcutAction(
          * @param id 識別 ID 文字列
          * @return 対応する ShortcutAction。該当しない場合は NONE
          */
-        @JvmStatic
-        fun fromId(id: String?): ShortcutAction {
-            if (id == null) {
-                return NONE
-            }
-            return entries.firstOrNull { it.id == id } ?: NONE
-        }
+        fun fromId(id: String?): ShortcutAction =
+            if (id == null) NONE else entries.firstOrNull { it.id == id } ?: NONE
     }
 }

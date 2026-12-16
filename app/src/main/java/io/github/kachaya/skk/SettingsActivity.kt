@@ -10,7 +10,6 @@ import android.webkit.WebView
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -24,8 +23,6 @@ import io.github.kachaya.skk.keyboard.LayoutManager
 import io.github.kachaya.skk.keyboard.PhysicalKeyBinding
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 import java.util.TreeMap
 
@@ -38,24 +35,16 @@ import java.util.TreeMap
 class SettingsActivity : AppCompatActivity(),
     PreferenceFragmentCompat.OnPreferenceStartFragmentCallback {
 
-    /** バックアップ設定を JSON ファイルとして出力するための ActivityResultLauncher。 */
-    private val mBackupLauncher: ActivityResultLauncher<String> = registerForActivityResult(
+    private val backupLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
-        this::backupSettings
+        ::backupSettings
     )
 
-    /** JSON ファイルから設定を復元するための ActivityResultLauncher。 */
-    private val mRestoreLauncher: ActivityResultLauncher<Array<String>> = registerForActivityResult(
+    private val restoreLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument(),
-        this::restoreSettings
+        ::restoreSettings
     )
 
-    /**
-     * アクティビティ生成時の初期化を行います。
-     * 設定用のフラグメントを画面に配置し、アクションバーのセットアップを行います。
-     *
-     * @param savedInstanceState 保存された状態
-     */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.settings_activity)
@@ -68,57 +57,37 @@ class SettingsActivity : AppCompatActivity(),
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
         supportFragmentManager.addOnBackStackChangedListener {
-            supportActionBar?.let { ab ->
-                if (supportFragmentManager.backStackEntryCount > 0) {
-                    ab.setDisplayHomeAsUpEnabled(true)
-                } else {
-                    ab.setDisplayHomeAsUpEnabled(true)
-                    ab.setTitle(R.string.title_activity_settings)
+            supportActionBar?.apply {
+                setDisplayHomeAsUpEnabled(true)
+                if (supportFragmentManager.backStackEntryCount == 0) {
+                    setTitle(R.string.title_activity_settings)
                 }
             }
         }
     }
 
-    /**
-     * ナビゲーションバーの戻るボタン（アップナビゲーション）が押された際の処理です。
-     * バックスタックにフラグメントが存在する場合は前の画面に戻り、なければアクティビティを終了します。
-     *
-     * @return 遷移を消費した場合は true
-     */
     override fun onSupportNavigateUp(): Boolean {
-        if (supportFragmentManager.popBackStackImmediate()) {
-            return true
+        if (!supportFragmentManager.popBackStackImmediate()) {
+            finish()
         }
-        finish()
         return true
     }
 
-    /**
-     * プレファレンス画面でネストされたサブフラグメントへの遷移が要求された際に呼び出されます。
-     * 指定された [PreferenceFragmentCompat] をインスタンス化し、バックスタックに追加して画面を切り替えます。
-     *
-     * @param caller 呼び出し元の PreferenceFragmentCompat
-     * @param pref 選択された Preference
-     * @return 画面遷移を正常に処理した場合は true
-     */
     override fun onPreferenceStartFragment(
         caller: PreferenceFragmentCompat,
         pref: Preference
     ): Boolean {
-        val args = pref.extras
         val fragmentName = pref.fragment ?: return false
-        val fragment = supportFragmentManager.fragmentFactory.instantiate(
-            classLoader,
-            fragmentName
-        )
-        fragment.arguments = args
+        val fragment = supportFragmentManager.fragmentFactory.instantiate(classLoader, fragmentName).apply {
+            arguments = pref.extras
+        }
         supportFragmentManager.beginTransaction()
             .replace(R.id.settings, fragment)
             .addToBackStack(null)
             .commit()
-        if (pref.title != null) {
+        pref.title?.let { title ->
             supportActionBar?.apply {
-                title = pref.title
+                this.title = title
                 setDisplayHomeAsUpEnabled(true)
             }
         }
@@ -127,9 +96,6 @@ class SettingsActivity : AppCompatActivity(),
 
     /**
      * ルート設定画面のフラグメントクラスです。
-     *
-     * 法的情報ダイアログの表示、アプリバージョンの動的反映、設定のバックアップ・復元、
-     * および全設定の初期化処理のイベントハンドラを登録します。
      */
     class SettingsFragment : PreferenceFragmentCompat() {
 
@@ -142,16 +108,15 @@ class SettingsActivity : AppCompatActivity(),
                 true
             }
 
-            // アプリバージョンのサマリーに現在のビルド情報を動的に反映
             findPreference<Preference>("app_version")?.summary = BuildConfig.VERSION_NAME
 
             findPreference<Preference>("backup_settings")?.setOnPreferenceClickListener {
-                (activity as? SettingsActivity)?.mBackupLauncher?.launch("skk_backup.json")
+                (activity as? SettingsActivity)?.backupLauncher?.launch("skk_backup.json")
                 true
             }
 
             findPreference<Preference>("restore_settings")?.setOnPreferenceClickListener {
-                (activity as? SettingsActivity)?.mRestoreLauncher?.launch(
+                (activity as? SettingsActivity)?.restoreLauncher?.launch(
                     arrayOf("application/json", "text/plain")
                 )
                 true
@@ -162,11 +127,11 @@ class SettingsActivity : AppCompatActivity(),
                     .setTitle("設定の初期化")
                     .setMessage("すべての設定を初期状態に戻しますか？\n（学習辞書は初期化されません）")
                     .setPositiveButton("初期化") { _, _ ->
-                        val prefs = PreferenceManager.getDefaultSharedPreferences(requireContext())
-                        prefs.edit().clear().apply()
-                        LayoutManager.clearLayouts(requireContext())
-                        InputService.setupDefaultPreferences(requireContext())
-                        Toast.makeText(requireContext(), "設定を初期化しました", Toast.LENGTH_SHORT).show()
+                        val ctx = requireContext()
+                        PreferenceManager.getDefaultSharedPreferences(ctx).edit().clear().apply()
+                        LayoutManager.clearLayouts(ctx)
+                        InputService.setupDefaultPreferences(ctx)
+                        Toast.makeText(ctx, "設定を初期化しました", Toast.LENGTH_SHORT).show()
                         activity?.recreate()
                     }
                     .setNegativeButton("キャンセル", null)
@@ -178,9 +143,6 @@ class SettingsActivity : AppCompatActivity(),
 
     /**
      * 入力・変換設定サブ画面のフラグメントクラスです。
-     *
-     * 起動時の入力モード、句読点表記（「。」/「．」、「、」/「，」）、半角カタカナ使用の有無、
-     * SandS (Space and Shift) 設定などを管理します。
      */
     class InputSettingsFragment : PreferenceFragmentCompat() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
@@ -190,8 +152,6 @@ class SettingsActivity : AppCompatActivity(),
 
     /**
      * 物理キーボード設定サブ画面のフラグメントクラスです。
-     *
-     * 日英切替キーやモード変更キーのキャプチャ・カスタマイズ、および OS の物理キーボード設定画面の呼び出しを担当します。
      */
     class PhysicalKeyboardSettingsFragment : PreferenceFragmentCompat() {
 
@@ -211,14 +171,8 @@ class SettingsActivity : AppCompatActivity(),
             updateKeyPrefEnabledState()
         }
 
-        /**
-         * OSの物理キーボード / キーボード設定画面を開きます。
-         * Android 14/15 などの新しい Android OS バージョンや、メーカー独自の端末設定の変更に対応するため、
-         * 複数のインテントアクションを優先順にフォールバックしながら試行します。
-         */
         private fun openSystemPhysicalKeyboardSettings() {
-            val context = requireContext()
-            val candidateIntents = arrayOf(
+            val candidateIntents = listOf(
                 Intent(Settings.ACTION_HARD_KEYBOARD_SETTINGS),
                 Intent("android.settings.KEYBOARD_SETTINGS"), // Android 14+ (API 34+)
                 Intent(Settings.ACTION_INPUT_METHOD_SETTINGS),
@@ -226,26 +180,16 @@ class SettingsActivity : AppCompatActivity(),
                 Intent(Settings.ACTION_SETTINGS)
             )
 
-            var launched = false
-            for (intent in candidateIntents) {
+            val launched = candidateIntents.any { intent ->
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                try {
-                    startActivity(intent)
-                    launched = true
-                    break
-                } catch (_: Exception) {
-                    // 次のインテントを試行
-                }
+                runCatching { startActivity(intent) }.isSuccess
             }
 
             if (!launched) {
-                Toast.makeText(context, "システム設定画面を開けませんでした", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), "システム設定画面を開けませんでした", Toast.LENGTH_SHORT).show()
             }
         }
 
-        /**
-         * モード切替キー設定カテゴリーの有効状態とサマリーを更新します。
-         */
         private fun updateKeyPrefEnabledState() {
             findPreference<PreferenceCategory>("category_mode_keys")?.apply {
                 isEnabled = true
@@ -253,29 +197,14 @@ class SettingsActivity : AppCompatActivity(),
             }
         }
 
-        /**
-         * 指定されたキー設定プレファレンスのサマリーを更新し、クリック時のキーキャプチャダイアログを表示するイベントを設定します。
-         *
-         * @param prefKey 設定キー文字列
-         * @param title ダイアログタイトル
-         */
-        private fun setupKeyPref(prefKey: String, title: String) {
-            setupKeyPref(prefKey, PhysicalKeyBinding.getDefaultSerialized(prefKey), title)
-        }
-
-        /**
-         * デフォルト値を指定して、キー設定プレファレンスのサマリー更新およびクリックイベントを設定します。
-         *
-         * @param prefKey 設定キー文字列
-         * @param defaultSerialized デフォルトキーバインドのシリアライズ文字列
-         * @param title ダイアログタイトル
-         */
-        private fun setupKeyPref(prefKey: String, defaultSerialized: String, title: String) {
+        private fun setupKeyPref(
+            prefKey: String,
+            title: String,
+            defaultSerialized: String = PhysicalKeyBinding.getDefaultSerialized(prefKey)
+        ) {
             val pref = findPreference<Preference>(prefKey) ?: return
-
-            val context = requireContext()
-            val binding = PhysicalKeyBinding.load(context, prefKey)
-            pref.summary = binding.getDisplayLabel()
+            val binding = PhysicalKeyBinding.load(requireContext(), prefKey)
+            pref.summary = binding.displayLabel
 
             pref.setOnPreferenceClickListener {
                 showKeyCaptureDialog(pref, prefKey, defaultSerialized, title)
@@ -283,14 +212,6 @@ class SettingsActivity : AppCompatActivity(),
             }
         }
 
-        /**
-         * 物理キーボードのキー入力を検知して新しいキーバインドを設定するためのキャプチャダイアログを表示します。
-         *
-         * @param pref 対象の Preference
-         * @param prefKey 設定キー文字列
-         * @param defaultSerialized デフォルト値のシリアライズ文字列
-         * @param title ダイアログタイトル
-         */
         private fun showKeyCaptureDialog(
             pref: Preference,
             prefKey: String,
@@ -298,72 +219,72 @@ class SettingsActivity : AppCompatActivity(),
             title: String
         ) {
             val context = requireContext()
-            val currentBinding = PhysicalKeyBinding.load(context, prefKey)
-            val capturedBinding = arrayOf(currentBinding)
+            var capturedBinding = PhysicalKeyBinding.load(context, prefKey)
 
             val dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_key_capture, null)
             val keyLabelText = dialogView.findViewById<TextView>(R.id.text_captured_key)
             val buttonClear = dialogView.findViewById<Button>(R.id.button_clear)
             val buttonResetDefault = dialogView.findViewById<Button>(R.id.button_reset_default)
 
-            keyLabelText.text = currentBinding.getDisplayLabel()
+            keyLabelText.text = capturedBinding.displayLabel
 
             val dialog = AlertDialog.Builder(context)
                 .setTitle(title)
                 .setView(dialogView)
                 .setPositiveButton("保存") { _, _ ->
-                    PhysicalKeyBinding.save(context, prefKey, capturedBinding[0])
-                    pref.summary = capturedBinding[0].getDisplayLabel()
+                    PhysicalKeyBinding.save(context, prefKey, capturedBinding)
+                    pref.summary = capturedBinding.displayLabel
                 }
                 .setNegativeButton("キャンセル", null)
                 .create()
 
             buttonClear.setOnClickListener {
-                val emptyBinding = PhysicalKeyBinding(0)
-                capturedBinding[0] = emptyBinding
-                keyLabelText.text = emptyBinding.getDisplayLabel()
+                capturedBinding = PhysicalKeyBinding(0)
+                keyLabelText.text = capturedBinding.displayLabel
             }
 
             buttonResetDefault.setOnClickListener {
-                val defaultBinding = PhysicalKeyBinding.deserialize(defaultSerialized)
-                capturedBinding[0] = defaultBinding
-                keyLabelText.text = defaultBinding.getDisplayLabel()
+                capturedBinding = PhysicalKeyBinding.deserialize(defaultSerialized)
+                keyLabelText.text = capturedBinding.displayLabel
             }
 
             dialog.setOnKeyListener { _, keyCode, event ->
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    if (keyCode == KeyEvent.KEYCODE_BACK && event.repeatCount == 0) {
-                        dialog.dismiss()
-                        return@setOnKeyListener true
-                    }
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
 
-                    // 単体の修飾キー（Fnキー, Shift, Ctrl, Alt）押下時は組み合わせキー入力を待つため無視
-                    if (keyCode == KeyEvent.KEYCODE_FUNCTION || keyCode == 119 ||
-                        keyCode == KeyEvent.KEYCODE_SHIFT_LEFT || keyCode == KeyEvent.KEYCODE_SHIFT_RIGHT ||
-                        keyCode == KeyEvent.KEYCODE_CTRL_LEFT || keyCode == KeyEvent.KEYCODE_CTRL_RIGHT ||
-                        keyCode == KeyEvent.KEYCODE_ALT_LEFT || keyCode == KeyEvent.KEYCODE_ALT_RIGHT
-                    ) {
-                        return@setOnKeyListener true
-                    }
-
-                    val meta = PhysicalKeyBinding.getNormalizedMetaState(event)
-
-                    val binding = PhysicalKeyBinding(keyCode, meta)
-                    capturedBinding[0] = binding
-                    keyLabelText.text = binding.getDisplayLabel()
+                if (keyCode == KeyEvent.KEYCODE_BACK && event.repeatCount == 0) {
+                    dialog.dismiss()
                     return@setOnKeyListener true
                 }
-                false
+
+                // 単体の修飾キー（Fnキー, Shift, Ctrl, Alt）押下時は組み合わせキー入力を待つため無視
+                if (keyCode in MODIFIER_KEY_CODES) {
+                    return@setOnKeyListener true
+                }
+
+                val meta = PhysicalKeyBinding.getNormalizedMetaState(event)
+                capturedBinding = PhysicalKeyBinding(keyCode, meta)
+                keyLabelText.text = capturedBinding.displayLabel
+                true
             }
 
             dialog.show()
+        }
+
+        companion object {
+            private val MODIFIER_KEY_CODES = setOf(
+                KeyEvent.KEYCODE_FUNCTION,
+                KeyEvent.KEYCODE_SHIFT_LEFT,
+                KeyEvent.KEYCODE_SHIFT_RIGHT,
+                KeyEvent.KEYCODE_CTRL_LEFT,
+                KeyEvent.KEYCODE_CTRL_RIGHT,
+                KeyEvent.KEYCODE_ALT_LEFT,
+                KeyEvent.KEYCODE_ALT_RIGHT
+            )
         }
     }
 
     /**
      * 表示設定サブ画面のフラグメントクラスです。
-     *
-     * ▽▼モードインジケータ表示、ツールチップの表示時間および表示位置の設定を管理します。
      */
     class DisplaySettingsFragment : PreferenceFragmentCompat() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
@@ -373,9 +294,6 @@ class SettingsActivity : AppCompatActivity(),
 
     /**
      * 画面キーボード設定サブ画面のフラグメントクラスです。
-     *
-     * ソフトウェアキーボードの種別（QWERTY、Tablet、ストローク等）、サイズ・寄せ方向、
-     * テーマ、バイブレーション、候補表示形式（フローティング/キーボード内）などを管理します。
      */
     class KeyboardSettingsFragment : PreferenceFragmentCompat() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
@@ -385,8 +303,6 @@ class SettingsActivity : AppCompatActivity(),
 
     /**
      * 辞書・学習設定サブ画面のフラグメントクラスです。
-     *
-     * 変換学習の有効化、候補末尾での辞書登録の動作、ユーザー学習辞書ツールおよび外部 SKK 辞書ツールの呼び出しを管理します。
      */
     class DictionarySettingsFragment : PreferenceFragmentCompat() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
@@ -396,8 +312,6 @@ class SettingsActivity : AppCompatActivity(),
 
     /**
      * Zenz AI 変換設定サブ画面のフラグメントクラスです。
-     *
-     * モデルファイルのパス、CPUスレッド数、コンテキストサイズ、生成・サンプリングパラメータを管理します。
      */
     class ZenzSettingsFragment : PreferenceFragmentCompat() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
@@ -415,8 +329,7 @@ class SettingsActivity : AppCompatActivity(),
         private fun bindSummaryWithDescription(key: String, description: String, defaultValue: String) {
             val pref = findPreference<EditTextPreference>(key) ?: return
             pref.summaryProvider = Preference.SummaryProvider<EditTextPreference> {
-                val raw = pref.text
-                val value = if (raw.isNullOrBlank()) defaultValue else raw
+                val value = pref.text?.takeIf { it.isNotBlank() } ?: defaultValue
                 "$value （$description）"
             }
         }
@@ -424,102 +337,80 @@ class SettingsActivity : AppCompatActivity(),
 
     /**
      * 現在の設定（SharedPreferences およびキーボードレイアウト）を JSON ファイルにバックアップします。
-     *
-     * @param uri 保存先ファイルの URI
      */
     private fun backupSettings(uri: Uri?) {
-        if (uri == null) {
-            return
-        }
-        try {
+        if (uri == null) return
+        runCatching {
             contentResolver.openOutputStream(uri, "wt")?.use { os ->
                 val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-                val allEntries = prefs.all
                 val sortedMap = TreeMap<String, Any?>()
 
-                for ((key, value) in allEntries) {
-                    if (key.endsWith("_normal") || key.endsWith("_shift") || key.endsWith("_symbol") ||
-                        key.endsWith("_primary") || key.endsWith("_secondary")
-                    ) {
-                        continue
+                prefs.all.forEach { (key, value) ->
+                    if (LAYOUT_KEY_SUFFIXES.none { key.endsWith(it) }) {
+                        sortedMap[key] = value
                     }
-                    sortedMap[key] = value
                 }
 
-                for (key in LayoutManager.getManagedKeys()) {
-                    val layoutStr = LayoutManager.loadLayout(this, key, null)
-                    if (layoutStr != null) {
+                LayoutManager.getManagedKeys().forEach { key ->
+                    LayoutManager.loadLayout(this, key, null)?.let { layoutStr ->
                         sortedMap[key] = KeyConfig.layoutFromAnyString(layoutStr)
                     }
                 }
 
-                val sb = StringBuilder()
-                sb.append("{\n")
-                var count = 0
-                val total = sortedMap.size
-                for ((key, value) in sortedMap) {
-                    sb.append("  \"").append(key).append("\": ")
-                    when (value) {
-                        is Array<*> -> {
-                            @Suppress("UNCHECKED_CAST")
-                            sb.append(KeyConfig.layoutToJsonString(value as Array<Array<KeyConfig>>))
+                val jsonOutput = buildString {
+                    append("{\n")
+                    sortedMap.entries.forEachIndexed { index, (key, value) ->
+                        append("  \"").append(key).append("\": ")
+                        when (value) {
+                            is Array<*> -> {
+                                @Suppress("UNCHECKED_CAST")
+                                append(KeyConfig.layoutToJsonString(value as Array<Array<KeyConfig>>))
+                            }
+                            is String -> append(JSONObject.quote(value))
+                            else -> append(value)
                         }
-                        is String -> sb.append(JSONObject.quote(value))
-                        else -> sb.append(value)
+                        if (index < sortedMap.size - 1) append(',')
+                        append('\n')
                     }
-                    if (++count < total) sb.append(",")
-                    sb.append("\n")
+                    append('}')
                 }
-                sb.append("}")
 
-                os.write(sb.toString().toByteArray(StandardCharsets.UTF_8))
+                os.write(jsonOutput.toByteArray(StandardCharsets.UTF_8))
                 Toast.makeText(this, "バックアップを保存しました", Toast.LENGTH_SHORT).show()
             }
-        } catch (e: Exception) {
+        }.onFailure { e ->
             Toast.makeText(this, "バックアップの保存に失敗しました: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
     /**
      * 指定された JSON ファイルから設定およびキーボードレイアウトを復元します。
-     *
-     * @param uri 読み込み元ファイルの URI
      */
     private fun restoreSettings(uri: Uri?) {
-        if (uri == null) {
-            return
-        }
-        try {
-            contentResolver.openInputStream(uri)?.use { inputStream ->
-                BufferedReader(InputStreamReader(inputStream, StandardCharsets.UTF_8)).use { reader ->
-                    val sb = StringBuilder()
-                    var line: String?
-                    while (reader.readLine().also { line = it } != null) {
-                        sb.append(line)
-                    }
+        if (uri == null) return
+        runCatching {
+            val content = contentResolver.openInputStream(uri)?.bufferedReader(StandardCharsets.UTF_8)?.use {
+                it.readText()
+            } ?: return
 
-                    val json = JSONObject(sb.toString())
-                    val editor = PreferenceManager.getDefaultSharedPreferences(this).edit()
+            val json = JSONObject(content)
+            val editor = PreferenceManager.getDefaultSharedPreferences(this).edit()
 
-                    val keys = json.keys()
-                    while (keys.hasNext()) {
-                        val key = keys.next()
-                        when (val value = json.get(key)) {
-                            is JSONArray -> LayoutManager.saveLayout(this, key, value.toString())
-                            is Boolean -> editor.putBoolean(key, value)
-                            is Int -> editor.putInt(key, value)
-                            is Long -> editor.putLong(key, value)
-                            is Float -> editor.putFloat(key, value)
-                            is String -> editor.putString(key, value)
-                        }
-                    }
-                    editor.putLong(LayoutManager.PREF_LAYOUT_UPDATED, System.currentTimeMillis())
-                    editor.apply()
-                    Toast.makeText(this, "設定を復元しました", Toast.LENGTH_SHORT).show()
-                    recreate()
+            json.keys().forEach { key ->
+                when (val value = json.get(key)) {
+                    is JSONArray -> LayoutManager.saveLayout(this, key, value.toString())
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is String -> editor.putString(key, value)
                 }
             }
-        } catch (e: Exception) {
+            editor.putLong(LayoutManager.PREF_LAYOUT_UPDATED, System.currentTimeMillis())
+            editor.apply()
+            Toast.makeText(this, "設定を復元しました", Toast.LENGTH_SHORT).show()
+            recreate()
+        }.onFailure { e ->
             Toast.makeText(this, "復元に失敗しました: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
@@ -528,13 +419,18 @@ class SettingsActivity : AppCompatActivity(),
      * assets/legal_info.html から法的情報を WebView でダイアログ表示します。
      */
     private fun showLegalInfoDialog() {
-        val webView = WebView(this)
-        webView.loadUrl("file:///android_asset/legal_info.html")
+        val webView = WebView(this).apply {
+            loadUrl("file:///android_asset/legal_info.html")
+        }
 
         AlertDialog.Builder(this)
             .setTitle("法的情報・ライセンス")
             .setView(webView)
             .setPositiveButton("閉じる", null)
             .show()
+    }
+
+    companion object {
+        private val LAYOUT_KEY_SUFFIXES = listOf("_normal", "_shift", "_symbol", "_primary", "_secondary")
     }
 }

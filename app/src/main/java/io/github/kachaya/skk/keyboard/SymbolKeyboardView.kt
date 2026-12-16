@@ -24,24 +24,23 @@ class SymbolKeyboardView @JvmOverloads constructor(
 ) : KeyboardView(context, attrs) {
 
     /** 1つ目の記号セット。 */
-    private var mSymbolsPrimary: List<KeyConfig> = emptyList()
+    private var symbolsPrimary: List<KeyConfig> = emptyList()
     /** 2つ目（切り替え後）の記号セット。 */
-    private var mSymbolsSecondary: List<KeyConfig> = emptyList()
+    private var symbolsSecondary: List<KeyConfig> = emptyList()
     /** 表示される最大ボタン数。 */
-    private var mMaxButtonCount: Int = 0
+    private var maxButtonCount: Int = 0
     /** 現在、2つ目の記号セットを表示中かどうか。 */
-    private var mIsAlternativeSymbols: Boolean = false
+    private var isAlternativeSymbols: Boolean = false
 
     /** 表示中の記号ボタンのリスト。 */
-    private val mSymbolButtons = ArrayList<Button>()
+    private val symbolButtons = mutableListOf<Button>()
     /** レイアウト（セット）を切り替えるためのトグルボタン。 */
-    private val mToggleKeyboardButton: ImageButton
+    private val toggleKeyboardButton: ImageButton
 
     init {
         orientation = HORIZONTAL
 
-        val style = R.style.FunctionButton
-        mToggleKeyboardButton = ImageButton(ContextThemeWrapper(context, style), null, 0).apply {
+        toggleKeyboardButton = ImageButton(ContextThemeWrapper(context, R.style.FunctionButton), null, 0).apply {
             setOnClickListener(::onClickToggleKeyboardButton)
             setImageResource(R.drawable.ic_keyboard_swap)
         }
@@ -63,11 +62,11 @@ class SymbolKeyboardView @JvmOverloads constructor(
                 DefaultLayouts.get(context, "custom_symbols_layout")
             )
         )
-        mSymbolsPrimary = if (symLayout.isNotEmpty()) symLayout[0].toList() else emptyList()
-        mSymbolsSecondary = if (symLayout.size > 1) symLayout[1].toList() else emptyList()
-        mMaxButtonCount = max(mSymbolsPrimary.size, mSymbolsSecondary.size)
+        symbolsPrimary = symLayout.getOrNull(0)?.toList() ?: emptyList()
+        symbolsSecondary = symLayout.getOrNull(1)?.toList() ?: emptyList()
+        maxButtonCount = max(symbolsPrimary.size, symbolsSecondary.size)
 
-        if (mSymbolButtons.isNotEmpty()) {
+        if (symbolButtons.isNotEmpty()) {
             buildKeyboard()
         }
     }
@@ -87,30 +86,28 @@ class SymbolKeyboardView @JvmOverloads constructor(
     @SuppressLint("ClickableViewAccessibility")
     private fun buildKeyboard() {
         removeAllViews()
-        mSymbolButtons.clear()
+        symbolButtons.clear()
 
         val lp = LayoutParams(0, LayoutParams.MATCH_PARENT, 1.0f)
 
-        for (i in 0 until mMaxButtonCount) {
-            val b = KeyViewFactory.createKeyButton(context, KeyConfig(""))
-            b.setOnTouchListener { v, event ->
-                if (event.action == MotionEvent.ACTION_DOWN) {
-                    performHapticFeedback(v)
+        repeat(maxButtonCount) {
+            val button = KeyViewFactory.createKeyButton(context, KeyConfig("")).apply {
+                setOnTouchListener { v, event ->
+                    if (event.action == MotionEvent.ACTION_DOWN) {
+                        performHapticFeedback(v)
+                    }
+                    false
                 }
-                false
-            }
-            b.setOnClickListener { v ->
-                val config = v.tag as? KeyConfig
-                if (config != null) {
-                    mListener?.onKey(config)
+                setOnClickListener { v ->
+                    (v.tag as? KeyConfig)?.let { onKeyActionListener?.onKey(it) }
                 }
             }
-            addView(b, lp)
-            mSymbolButtons.add(b)
+            addView(button, lp)
+            symbolButtons.add(button)
         }
 
-        (mToggleKeyboardButton.parent as? ViewGroup)?.removeView(mToggleKeyboardButton)
-        addView(mToggleKeyboardButton, lp)
+        (toggleKeyboardButton.parent as? ViewGroup)?.removeView(toggleKeyboardButton)
+        addView(toggleKeyboardButton, lp)
 
         updateSymbolButtons()
     }
@@ -119,19 +116,12 @@ class SymbolKeyboardView @JvmOverloads constructor(
      * 選択されている記号セットのラベルおよびスタイル（機能キーか文字キーか）をボタンに反映させます。
      */
     private fun updateSymbolButtons() {
-        val currentSet = if (mIsAlternativeSymbols) mSymbolsSecondary else mSymbolsPrimary
-        for (i in mSymbolButtons.indices) {
-            val b = mSymbolButtons[i]
-            if (i < currentSet.size) {
-                val config = currentSet[i]
-                KeyViewFactory.updateKeyButton(b, config)
-                b.isEnabled = true
-                b.isClickable = true
-            } else {
-                KeyViewFactory.updateKeyButton(b, null)
-                b.isEnabled = false
-                b.isClickable = false
-            }
+        val currentSet = if (isAlternativeSymbols) symbolsSecondary else symbolsPrimary
+        symbolButtons.forEachIndexed { index, button ->
+            val config = currentSet.getOrNull(index)
+            KeyViewFactory.updateKeyButton(button, config)
+            button.isEnabled = config != null
+            button.isClickable = config != null
         }
     }
 
@@ -140,7 +130,7 @@ class SymbolKeyboardView @JvmOverloads constructor(
      */
     private fun onClickToggleKeyboardButton(v: View) {
         performHapticFeedback(v)
-        mIsAlternativeSymbols = !mIsAlternativeSymbols
+        isAlternativeSymbols = !isAlternativeSymbols
         updateSymbolButtons()
     }
 }

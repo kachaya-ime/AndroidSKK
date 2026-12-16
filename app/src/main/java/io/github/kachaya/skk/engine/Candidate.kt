@@ -1,8 +1,5 @@
 package io.github.kachaya.skk.engine
 
-import java.util.regex.Matcher
-import java.util.regex.Pattern
-
 /**
  * SKK の変換候補 1 つを表現するデータモデルクラスです。
  *
@@ -10,24 +7,19 @@ import java.util.regex.Pattern
  * SKK 辞書特有のエスケープシーケンスのデコードを担当します。
  */
 class Candidate {
-    /** 辞書に登録されている未加工の候補文字列. アノテーション等を含みます。 */
-    @JvmField
+    /** 辞書に登録されている未加工の候補文字列。アノテーション等を含みます。 */
     var rawCandidate: String
 
     /** 実際にユーザーに提示・確定される候補文字列。数値変換等が解決済みです。 */
-    @JvmField
     var candidate: String
 
     /** 候補に付随する注釈（アノテーション）。存在しない場合は null です。 */
-    @JvmField
     var annotation: String? = null
 
     /** ユーザー辞書由来の候補かどうか。 */
-    @JvmField
     var isUserDict: Boolean = false
 
     /** 動的に生成された（日時情報など、学習・削除が不要な）候補かどうか。 */
-    @JvmField
     var isDynamic: Boolean = false
 
     /**
@@ -74,7 +66,7 @@ class Candidate {
                 decodedTemplate = decodedTemplate.substring(0, sepIdx)
             }
         }
-        this.annotation = if (resolvedAnnotation != null) unescape(resolvedAnnotation) else null
+        this.annotation = resolvedAnnotation?.let { unescape(it) }
 
         val nonNullTemplate = decodedTemplate ?: ""
         this.candidate = if (!actualNums.isNullOrEmpty()) {
@@ -87,12 +79,11 @@ class Candidate {
     /**
      * 動的な（学習不要な）候補としてフラグを設定します。
      *
-     * @param dynamic 動体候補なら true
+     * @param dynamic 動的候補なら true
      * @return このインスタンス自身
      */
-    fun setDynamic(dynamic: Boolean): Candidate {
-        this.isDynamic = dynamic
-        return this
+    fun setDynamic(dynamic: Boolean): Candidate = apply {
+        isDynamic = dynamic
     }
 
     /**
@@ -102,29 +93,16 @@ class Candidate {
      * @return デコード後の文字列
      */
     private fun unescape(text: String?): String? {
-        if (text == null) return null
-        val len = text.length
-        if (len < 12) {
-            return text
-        }
+        if (text == null || text.length < 12) return text
         if (text[0] != '(' || !text.startsWith("(concat \"") || !text.endsWith("\")")) {
             return text
         }
 
         // "(concat \"" と "\")" を取り除く
-        val inner = text.substring(9, len - 2)
-        val m = PAT_ESCAPE_NUM.matcher(inner)
-        val sb = StringBuffer()
-        while (m.find()) {
-            try {
-                val num = m.group(1)!!.toInt(8) // 8進数としてパース
-                m.appendReplacement(sb, Matcher.quoteReplacement(num.toChar().toString()))
-            } catch (e: NumberFormatException) {
-                m.appendReplacement(sb, Matcher.quoteReplacement(m.group()))
-            }
+        val inner = text.substring(9, text.length - 2)
+        return PAT_ESCAPE_NUM.replace(inner) { match ->
+            match.groupValues[1].toIntOrNull(8)?.toChar()?.toString() ?: match.value
         }
-        m.appendTail(sb)
-        return sb.toString()
     }
 
     /**
@@ -138,22 +116,15 @@ class Candidate {
      * @return プレースホルダが解決された後の文字列
      */
     private fun resolveNumericTemplate(template: String, nums: List<String>): String {
-        val m = PAT_NUM_TEMPLATE.matcher(template)
-        val sb = StringBuffer()
         var count = 0
-
-        while (m.find()) {
+        return PAT_NUM_TEMPLATE.replace(template) { match ->
             if (count < nums.size) {
-                val type = m.group(1)!!.toInt()
-                val resolved = convertNum(nums[count], type)
-                m.appendReplacement(sb, Matcher.quoteReplacement(resolved))
-                count++
+                val type = match.groupValues[1].toInt()
+                convertNum(nums[count++], type)
             } else {
-                m.appendReplacement(sb, m.group())
+                match.value
             }
         }
-        m.appendTail(sb)
-        return sb.toString()
     }
 
     /**
@@ -163,16 +134,14 @@ class Candidate {
      * @param type   変換タイプ（0: そのまま, 1: 全角, 2: 漢数字, 3: 位取りあり, 4: 旧字体, 5: 混合）
      * @return 変換後の文字列
      */
-    private fun convertNum(numStr: String, type: Int): String {
-        return when (type) {
-            1 -> RomajiConverter.toWideLatin(numStr).toString() // 全角
-            2 -> convertToKanji(numStr) // 漢数字 (一二三)
-            3, // 位取りあり漢数字 (百二十三)
-            4, // 位取りあり漢数字・旧字体 (百弐拾参)
-            5 -> convertWithUnits(numStr, type) // 混合 (1億2345万6789)
-            0 -> numStr // そのまま
-            else -> numStr
-        }
+    private fun convertNum(numStr: String, type: Int): String = when (type) {
+        1 -> RomajiConverter.toWideLatin(numStr).toString() // 全角
+        2 -> convertToKanji(numStr) // 漢数字 (一二三)
+        3, // 位取りあり漢数字 (百二十三)
+        4, // 位取りあり漢数字・旧字体 (百弐拾参)
+        5 -> convertWithUnits(numStr, type) // 混合 (1億2345万6789)
+        0 -> numStr // そのまま
+        else -> numStr
     }
 
     /**
@@ -181,16 +150,14 @@ class Candidate {
      * @param numStr 変換元の数値文字列
      * @return 変換後の文字列
      */
-    private fun convertToKanji(numStr: String): String {
-        val sb = StringBuilder()
+    private fun convertToKanji(numStr: String): String = buildString(numStr.length) {
         for (c in numStr) {
             if (c.isDigit()) {
-                sb.append(KANJI_NUMBERS[c - '0'])
+                append(KANJI_NUMBERS[c - '0'])
             } else {
-                sb.append(c)
+                append(c)
             }
         }
-        return sb.toString()
     }
 
     /**
@@ -201,50 +168,46 @@ class Candidate {
      * @return 変換後の文字列
      */
     private fun convertWithUnits(numStr: String, type: Int): String {
-        return try {
-            var value = numStr.toLong()
-            if (value == 0L) {
-                return when (type) {
-                    4 -> "零"
-                    5 -> "0"
-                    else -> "〇"
-                }
+        var value = numStr.toLongOrNull() ?: return numStr
+        if (value == 0L) {
+            return when (type) {
+                4 -> "零"
+                5 -> "0"
+                else -> "〇"
             }
-
-            val old = type == 4
-            val res = StringBuilder()
-            var bigUnitIdx = 0
-
-            while (value > 0) {
-                var part = (value % 10000).toInt()
-                if (part > 0) {
-                    val partSb = StringBuilder()
-                    if (type == 5) {
-                        partSb.append(part)
-                    } else {
-                        for (i in 0 until 4) {
-                            val d = part % 10
-                            if (d > 0) {
-                                val unit = if (old) UNITS_OLD[i] else UNITS[i]
-                                val digit = if (d == 1 && i > 0) {
-                                    ""
-                                } else {
-                                    if (old) KANJI_NUMBERS_OLD[d] else KANJI_NUMBERS[d]
-                                }
-                                partSb.insert(0, digit + unit)
-                            }
-                            part /= 10
-                        }
-                    }
-                    res.insert(0, partSb.toString() + BIG_UNITS[bigUnitIdx])
-                }
-                value /= 10000
-                bigUnitIdx++
-            }
-            res.toString()
-        } catch (e: NumberFormatException) {
-            numStr
         }
+
+        val old = type == 4
+        val res = StringBuilder()
+        var bigUnitIdx = 0
+
+        while (value > 0) {
+            var part = (value % 10000).toInt()
+            if (part > 0) {
+                val partSb = StringBuilder()
+                if (type == 5) {
+                    partSb.append(part)
+                } else {
+                    for (i in 0 until 4) {
+                        val d = part % 10
+                        if (d > 0) {
+                            val unit = if (old) UNITS_OLD[i] else UNITS[i]
+                            val digit = if (d == 1 && i > 0) {
+                                ""
+                            } else {
+                                if (old) KANJI_NUMBERS_OLD[d] else KANJI_NUMBERS[d]
+                            }
+                            partSb.insert(0, digit + unit)
+                        }
+                        part /= 10
+                    }
+                }
+                res.insert(0, partSb.toString() + BIG_UNITS[bigUnitIdx])
+            }
+            value /= 10000
+            bigUnitIdx++
+        }
+        return res.toString()
     }
 
     companion object {
@@ -263,16 +226,15 @@ class Candidate {
         /** 万以上の大きな位の単位。 */
         private val BIG_UNITS = arrayOf("", "万", "億", "兆", "京")
 
-        /** 数値テンプレート（#0〜#9）にマッチする正規表現パターン。 */
-        private val PAT_NUM_TEMPLATE: Pattern = Pattern.compile("#([0-9])")
+        /** 数値テンプレート（#0〜#9）にマッチする正規表現。 */
+        private val PAT_NUM_TEMPLATE = Regex("#([0-9])")
 
-        /** SKK 辞書内のエスケープシーケンス（\073 などの8進数表現）を抽出するためのパターン。 */
-        private val PAT_ESCAPE_NUM: Pattern = Pattern.compile("\\\\([0-9]+)")
+        /** SKK 辞書内のエスケープシーケンス（\073 などの8進数表現）を抽出するための正規表現。 */
+        private val PAT_ESCAPE_NUM = Regex("""\\([0-9]+)""")
 
         /**
          * 文字列から候補本体と注釈を区切る ';' のインデックスを検索します。
          */
-        @JvmStatic
         fun findAnnotationSeparator(s: String?): Int {
             if (s.isNullOrEmpty()) return -1
             var inQuote = false
@@ -282,12 +244,10 @@ class Candidate {
                 if (c == '"') {
                     inQuote = !inQuote
                 } else if (!inQuote) {
-                    if (c == '(') {
-                        nest++
-                    } else if (c == ')') {
-                        if (nest > 0) nest--
-                    } else if (c == ';' && nest == 0) {
-                        return i
+                    when {
+                        c == '(' -> nest++
+                        c == ')' -> if (nest > 0) nest--
+                        c == ';' && nest == 0 -> return i
                     }
                 }
             }

@@ -34,7 +34,6 @@ class ZenzNative {
     companion object {
         private const val TAG = "ZenzNative"
 
-        @JvmStatic
         var isLibraryLoaded: Boolean = false
             private set
 

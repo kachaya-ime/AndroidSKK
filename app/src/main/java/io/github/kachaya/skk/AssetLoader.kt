@@ -3,11 +3,9 @@ package io.github.kachaya.skk
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
-import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 
 /**
@@ -23,49 +21,30 @@ object AssetLoader {
      * @param fileName アセット内のファイル名（パス）
      * @return ファイルの内容。エラーが発生した場合は null。
      */
-    @JvmStatic
     fun loadAssetString(context: Context?, fileName: String): String? {
-        var inputStream: InputStream? = null
-        if (context != null) {
-            try {
-                inputStream = context.assets.open(fileName)
-            } catch (_: Exception) {
-            }
-        }
-        if (inputStream == null) {
-            val classLoader = AssetLoader::class.java.classLoader
-            if (classLoader != null) {
-                inputStream = classLoader.getResourceAsStream("assets/$fileName")
-                    ?: classLoader.getResourceAsStream(fileName)
-            }
-        }
-        if (inputStream == null) {
-            var file = File("src/main/assets/$fileName")
-            if (!file.exists()) {
-                file = File("app/src/main/assets/$fileName")
-            }
-            if (file.exists()) {
-                try {
-                    inputStream = FileInputStream(file)
-                } catch (_: Exception) {
+        val inputStream = openAssetStream(context, fileName) ?: return null
+        return runCatching {
+            inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
+                buildString {
+                    reader.forEachLine { line ->
+                        append(line).append('\n')
+                    }
                 }
             }
+        }.getOrNull()
+    }
+
+    private fun openAssetStream(context: Context?, fileName: String): InputStream? {
+        context?.let {
+            runCatching { it.assets.open(fileName) }.getOrNull()?.let { stream -> return stream }
         }
-        if (inputStream == null) {
-            return null
+        AssetLoader::class.java.classLoader?.let { classLoader ->
+            classLoader.getResourceAsStream("assets/$fileName")?.let { return it }
+            classLoader.getResourceAsStream(fileName)?.let { return it }
         }
-        return try {
-            BufferedReader(InputStreamReader(inputStream, StandardCharsets.UTF_8)).use { reader ->
-                val sb = StringBuilder()
-                var line: String?
-                while (reader.readLine().also { line = it } != null) {
-                    sb.append(line).append("\n")
-                }
-                sb.toString()
-            }
-        } catch (_: Exception) {
-            null
-        }
+        val file = File("src/main/assets/$fileName").takeIf { it.exists() }
+            ?: File("app/src/main/assets/$fileName").takeIf { it.exists() }
+        return file?.let { runCatching { FileInputStream(it) }.getOrNull() }
     }
 
     /**
@@ -75,15 +54,8 @@ object AssetLoader {
      * @param fileName アセット内のファイル名
      * @return パースされた JSONArray。エラーまたはファイル不在時は null。
      */
-    @JvmStatic
-    fun loadJsonArray(context: Context?, fileName: String): JSONArray? {
-        return try {
-            val json = loadAssetString(context, fileName)
-            if (json != null) JSONArray(json) else null
-        } catch (_: Exception) {
-            null
-        }
-    }
+    fun loadJsonArray(context: Context?, fileName: String): JSONArray? =
+        loadAssetString(context, fileName)?.let { runCatching { JSONArray(it) }.getOrNull() }
 
     /**
      * 指定されたアセットファイルを読み込み、JSONObject としてパースします。
@@ -92,13 +64,6 @@ object AssetLoader {
      * @param fileName アセット内のファイル名
      * @return パースされた JSONObject。エラーまたはファイル不在時は null。
      */
-    @JvmStatic
-    fun loadJsonObject(context: Context?, fileName: String): JSONObject? {
-        return try {
-            val json = loadAssetString(context, fileName)
-            if (json != null) JSONObject(json) else null
-        } catch (_: Exception) {
-            null
-        }
-    }
+    fun loadJsonObject(context: Context?, fileName: String): JSONObject? =
+        loadAssetString(context, fileName)?.let { runCatching { JSONObject(it) }.getOrNull() }
 }

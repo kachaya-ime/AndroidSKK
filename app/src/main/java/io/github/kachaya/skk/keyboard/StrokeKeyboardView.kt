@@ -12,7 +12,7 @@ import android.view.MotionEvent
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.DrawableCompat
 import io.github.kachaya.skk.R
-import kotlin.math.sqrt
+import kotlin.math.hypot
 
 /**
  * 手書きジェスチャ（ストローク）による入力を管理するキーボードビューです。
@@ -25,6 +25,17 @@ class StrokeKeyboardView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : KeyboardView(context, attrs) {
 
+    /**
+     * ストローク入力ヘルプの表示リクエストを受け取るリスナーインターフェースです。
+     */
+    fun interface OnHelpListener {
+        /** ヘルプ表示が要求された際に呼び出されます。 */
+        fun onHelpTriggered()
+    }
+
+    /** ヘルプ通知用リスナー。 */
+    var onHelpListener: OnHelpListener? = null
+
     /** アルファベット認識エンジン。 */
     private var alphabetStroke: Stroke
     /** 数字認識エンジン。 */
@@ -33,48 +44,37 @@ class StrokeKeyboardView @JvmOverloads constructor(
     private var punctuationStroke: Stroke
 
     /** 記号（ドットタップ）入力待ちフラグ。 */
-    private var mPunctuationFlag: Boolean = false
+    private var punctuationFlag: Boolean = false
     /** 現在の一時的 Shift 状態。 */
-    private var mShiftSingleFlag: Boolean = false
+    private var shiftSingleFlag: Boolean = false
     /** 現在の Shift ロック状態。 */
-    private var mShiftLockFlag: Boolean = false
+    private var shiftLockFlag: Boolean = false
     /** 現在の Control 状態。 */
-    private var mCtrlSingleFlag: Boolean = false
+    private var ctrlSingleFlag: Boolean = false
     /** 現在のモードアイコン。 */
-    private var mModeIconDrawable: Drawable? = null
+    private var modeIconDrawable: Drawable? = null
 
     /** 現在描画中の軌跡 Path オブジェクト。 */
-    private val mStrokePath: Path
+    private val strokePath = Path()
     /** 軌跡描画用の Paint オブジェクト。 */
-    private val mPaint: Paint
+    private val paint: Paint
 
     /** 最後のタッチ座標 X。 */
-    private var mLastX: Float = 0f
+    private var lastX: Float = 0f
     /** 最後のタッチ座標 Y。 */
-    private var mLastY: Float = 0f
+    private var lastY: Float = 0f
     /** タッチの遊び（移動判定しきい値）。 */
-    private var mTouchTolerance: Float = 0f
+    private var touchTolerance: Float = 0f
 
     /** ヘルプ表示がトリガーされたかどうか。 */
-    private var mHelpTriggered: Boolean = false
+    private var helpTriggered: Boolean = false
 
     /** Shift（単発）表示用アイコン。 */
-    private val mShiftSingleDrawable: Drawable?
+    private val shiftSingleDrawable: Drawable?
     /** Shift（ロック）表示用アイコン。 */
-    private val mShiftLockDrawable: Drawable?
+    private val shiftLockDrawable: Drawable?
     /** Control 表示用アイコン。 */
-    private val mCtrlSingleDrawable: Drawable?
-
-    /** ヘルプ通知用リスナー。 */
-    private var mHelpListener: OnHelpListener? = null
-
-    /**
-     * ストローク入力ヘルプの表示リクエストを受け取るリスナーインターフェースです。
-     */
-    fun interface OnHelpListener {
-        /** ヘルプ表示が要求された際に呼び出されます。 */
-        fun onHelpTriggered()
-    }
+    private val ctrlSingleDrawable: Drawable?
 
     init {
         setWillNotDraw(false)
@@ -86,30 +86,19 @@ class StrokeKeyboardView @JvmOverloads constructor(
 
         val res = context.resources
 
-        mShiftSingleDrawable = ResourcesCompat.getDrawable(res, R.drawable.ic_shift_single, null)
-        mShiftLockDrawable = ResourcesCompat.getDrawable(res, R.drawable.ic_shift_lock, null)
-        mCtrlSingleDrawable = ResourcesCompat.getDrawable(res, R.drawable.ic_ctrl_single, null)
+        shiftSingleDrawable = ResourcesCompat.getDrawable(res, R.drawable.ic_shift_single, null)
+        shiftLockDrawable = ResourcesCompat.getDrawable(res, R.drawable.ic_shift_lock, null)
+        ctrlSingleDrawable = ResourcesCompat.getDrawable(res, R.drawable.ic_ctrl_single, null)
 
-        mStrokePath = Path()
-
-        mPaint = Paint().apply {
+        paint = Paint().apply {
             isAntiAlias = true
             isDither = true
-            color = ResourcesCompat.getColor(res, R.color.stroke_line_color, context.theme) // 線の色
+            color = ResourcesCompat.getColor(res, R.color.stroke_line_color, context.theme)
             style = Paint.Style.STROKE
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
-            strokeWidth = 3f // 線の太さ
+            strokeWidth = 3f
         }
-    }
-
-    /**
-     * ヘルプリスナーを設定します。
-     *
-     * @param listener リスナー
-     */
-    fun setOnHelpListener(listener: OnHelpListener?) {
-        mHelpListener = listener
     }
 
     /**
@@ -118,10 +107,10 @@ class StrokeKeyboardView @JvmOverloads constructor(
      * @param state 新しい状態
      */
     override fun updateState(state: KeyboardState) {
-        mShiftSingleFlag = state.shifted
-        mShiftLockFlag = state.shiftLocked
-        mCtrlSingleFlag = state.control
-        mModeIconDrawable = if (state.modeIconResId != 0) {
+        shiftSingleFlag = state.shifted
+        shiftLockFlag = state.shiftLocked
+        ctrlSingleFlag = state.control
+        modeIconDrawable = if (state.modeIconResId != 0) {
             ResourcesCompat.getDrawable(resources, state.modeIconResId, null)
         } else {
             null
@@ -131,13 +120,11 @@ class StrokeKeyboardView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w <= 0 || h <= 0) {
-            return
-        }
+        if (w <= 0 || h <= 0) return
 
         // タッチの遊び（1.0mm相当）をDPIに基づいて計算。これは描画開始判定に使用。
         val xdpi = context.resources.displayMetrics.xdpi
-        mTouchTolerance = xdpi / 25.4f
+        touchTolerance = xdpi / 25.4f
 
         alphabetStroke = Stroke(Stroke.ALPHABET_DIC)
         numericStroke = Stroke(Stroke.NUMERIC_DIC)
@@ -157,78 +144,75 @@ class StrokeKeyboardView @JvmOverloads constructor(
 
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
-                mHelpTriggered = false
-                mStrokePath.reset()
-                mStrokePath.moveTo(x, y)
-                mLastX = x
-                mLastY = y
-                invalidate() // 再描画を要求
-                return true // イベントを消費
+                helpTriggered = false
+                strokePath.reset()
+                strokePath.moveTo(x, y)
+                lastX = x
+                lastY = y
+                invalidate()
+                return true
             }
 
             MotionEvent.ACTION_MOVE -> {
-                val dx = x - mLastX
-                val dy = y - mLastY
+                val dx = x - lastX
+                val dy = y - lastY
 
                 // エリア外（上方向）へのスワイプによるヘルプ表示判定
-                if (!mHelpTriggered && y < -mTouchTolerance * 2) {
-                    mHelpTriggered = true
-                    mHelpListener?.onHelpTriggered()
-                    mStrokePath.reset()
+                if (!helpTriggered && y < -touchTolerance * 2) {
+                    helpTriggered = true
+                    onHelpListener?.onHelpTriggered()
+                    strokePath.reset()
                     invalidate()
                     return true
                 }
 
                 // エリア外（下方向）へのスワイプによるヘルプ非表示判定
-                if (mHelpTriggered) {
-                    return true
-                }
+                if (helpTriggered) return true
 
-                val d = sqrt((dx * dx + dy * dy).toDouble())
-                if (d >= mTouchTolerance) {
-                    mStrokePath.quadTo(mLastX, mLastY, (x + mLastX) / 2, (y + mLastY) / 2)
-                    mLastX = x
-                    mLastY = y
-                    invalidate() // 再描画を要求
+                if (hypot(dx.toDouble(), dy.toDouble()) >= touchTolerance) {
+                    strokePath.quadTo(lastX, lastY, (x + lastX) / 2, (y + lastY) / 2)
+                    lastX = x
+                    lastY = y
+                    invalidate()
                 }
-                return true // イベントを消費
+                return true
             }
 
             MotionEvent.ACTION_UP -> {
-                if (mHelpTriggered) {
-                    mHelpTriggered = false
+                if (helpTriggered) {
+                    helpTriggered = false
                     return true
                 }
-                mStrokePath.lineTo(mLastX, mLastY)
+                strokePath.lineTo(lastX, lastY)
 
                 val bounds = RectF()
-                mStrokePath.computeBounds(bounds, true)
-                val isTap = bounds.width() < mTouchTolerance && bounds.height() < mTouchTolerance
+                strokePath.computeBounds(bounds, true)
+                val isTap = bounds.width() < touchTolerance && bounds.height() < touchTolerance
                 if (isTap) {
-                    if (mPunctuationFlag) {
-                        mPunctuationFlag = false
+                    if (punctuationFlag) {
+                        punctuationFlag = false
                         processCode('.'.code)
                     } else {
-                        mPunctuationFlag = true
+                        punctuationFlag = true
                     }
                 } else {
                     val engine = when {
-                        mPunctuationFlag -> punctuationStroke
+                        punctuationFlag -> punctuationStroke
                         bounds.centerX() > (width / 2.0f) -> numericStroke
                         else -> alphabetStroke
                     }
 
-                    val code = engine.recognize(mStrokePath)
+                    val code = engine.recognize(strokePath)
                     if (code != 0) {
                         processCode(code)
-                        if (mPunctuationFlag) {
-                            mPunctuationFlag = false
+                        if (punctuationFlag) {
+                            punctuationFlag = false
                         }
                     }
                 }
-                mStrokePath.reset()
-                invalidate() // 再描画を要求
-                return true // イベントを消費
+                strokePath.reset()
+                invalidate()
+                return true
             }
         }
         return super.onTouchEvent(event)
@@ -238,14 +222,12 @@ class StrokeKeyboardView @JvmOverloads constructor(
      * 認識されたコードまたは文字を KeyConfig に変換し、リスナーへ通知します。
      */
     private fun processCode(code: Int) {
-        val listener = mListener ?: return
-        if (code == 0) {
-            return
-        }
+        val listener = onKeyActionListener ?: return
+        if (code == 0) return
 
         // ドットタップによる記号入力モードのキャンセル処理
-        if (mPunctuationFlag && (code == KeyConfig.CODE_BACKSPACE || code == '.'.code)) {
-            mPunctuationFlag = false
+        if (punctuationFlag && (code == KeyConfig.CODE_BACKSPACE || code == '.'.code)) {
+            punctuationFlag = false
             if (code == KeyConfig.CODE_BACKSPACE) return
         }
 
@@ -268,20 +250,20 @@ class StrokeKeyboardView @JvmOverloads constructor(
         val h = height
         var r = h / 100f
 
-        mPaint.strokeWidth = r / 2
-        mPaint.style = Paint.Style.STROKE
-        canvas.drawRect(r / 2.0f, r / 2.0f, w - (r / 2.0f), h - (r / 2.0f), mPaint)
-        canvas.drawLine(w / 2.0f, r / 2.0f, w / 2.0f, h - (r / 2.0f), mPaint)
+        paint.strokeWidth = r / 2
+        paint.style = Paint.Style.STROKE
+        canvas.drawRect(r / 2.0f, r / 2.0f, w - (r / 2.0f), h - (r / 2.0f), paint)
+        canvas.drawLine(w / 2.0f, r / 2.0f, w / 2.0f, h - (r / 2.0f), paint)
 
-        mPaint.style = Paint.Style.FILL_AND_STROKE
-        mPaint.textSize = h * 0.1f
-        mPaint.textAlign = Paint.Align.CENTER
+        paint.style = Paint.Style.FILL_AND_STROKE
+        paint.textSize = h * 0.1f
+        paint.textAlign = Paint.Align.CENTER
         val ofsX = h * 0.07f
-        val ofsY = h * 0.08f + ((mPaint.descent() + mPaint.ascent()) / 2)
-        canvas.drawText("a", ofsX, h - ofsY, mPaint)
-        canvas.drawText("1", w - ofsX, h - ofsY, mPaint)
+        val ofsY = h * 0.08f + ((paint.descent() + paint.ascent()) / 2)
+        canvas.drawText("a", ofsX, h - ofsY, paint)
+        canvas.drawText("1", w - ofsX, h - ofsY, paint)
 
-        mPaint.style = Paint.Style.FILL_AND_STROKE
+        paint.style = Paint.Style.FILL_AND_STROKE
         val cx = h * 0.1f
         val cy = h * 0.1f
         r = h * 0.05f
@@ -292,43 +274,41 @@ class StrokeKeyboardView @JvmOverloads constructor(
 
         val strokeColor = ResourcesCompat.getColor(resources, R.color.stroke_line_color, context.theme)
 
-        if (mCtrlSingleFlag) {
-            mCtrlSingleDrawable?.let {
-                DrawableCompat.setTint(it, strokeColor)
-                it.setBounds(left, top, right, bottom)
-                it.draw(canvas)
-            }
-        } else if (mPunctuationFlag) {
-            canvas.drawCircle(cx, cy, r, mPaint)
-        } else {
-            if (mShiftLockFlag) {
-                mShiftLockDrawable?.let {
-                    DrawableCompat.setTint(it, strokeColor)
-                    it.setBounds(left, top, right, bottom)
-                    it.draw(canvas)
-                }
-            } else if (mShiftSingleFlag) {
-                mShiftSingleDrawable?.let {
-                    DrawableCompat.setTint(it, strokeColor)
-                    it.setBounds(left, top, right, bottom)
-                    it.draw(canvas)
-                }
-            }
+        when {
+            ctrlSingleFlag -> ctrlSingleDrawable?.drawTinted(canvas, strokeColor, left, top, right, bottom)
+            punctuationFlag -> canvas.drawCircle(cx, cy, r, paint)
+            shiftLockFlag -> shiftLockDrawable?.drawTinted(canvas, strokeColor, left, top, right, bottom)
+            shiftSingleFlag -> shiftSingleDrawable?.drawTinted(canvas, strokeColor, left, top, right, bottom)
         }
-        mPaint.style = Paint.Style.STROKE
-        canvas.drawPath(mStrokePath, mPaint)
+
+        paint.style = Paint.Style.STROKE
+        canvas.drawPath(strokePath, paint)
 
         // モード表示
-        mModeIconDrawable?.let {
-            DrawableCompat.setTint(it, strokeColor)
+        modeIconDrawable?.let { drawable ->
             val size = h * 0.1f
             val margin = h * 0.05f
-            val leftMode = (w - margin - size).toInt()
-            val topMode = margin.toInt()
-            val rightMode = (w - margin).toInt()
-            val bottomMode = (margin + size).toInt()
-            it.setBounds(leftMode, topMode, rightMode, bottomMode)
-            it.draw(canvas)
+            drawable.drawTinted(
+                canvas,
+                strokeColor,
+                (w - margin - size).toInt(),
+                margin.toInt(),
+                (w - margin).toInt(),
+                (margin + size).toInt()
+            )
         }
+    }
+
+    private fun Drawable.drawTinted(
+        canvas: Canvas,
+        tintColor: Int,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int
+    ) {
+        DrawableCompat.setTint(this, tintColor)
+        setBounds(left, top, right, bottom)
+        draw(canvas)
     }
 }

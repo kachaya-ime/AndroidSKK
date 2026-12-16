@@ -16,103 +16,90 @@ import kotlin.math.min
  * RecyclerView を用いて高速に絵文字グリッドを表示・再利用するためのアダプターです。
  */
 class EmojiRecyclerViewAdapter(
-    private val mContext: Context
+    private val context: Context
 ) : RecyclerView.Adapter<EmojiRecyclerViewAdapter.EmojiViewHolder>() {
 
     fun interface OnEmojiClickListener {
         fun onEmojiClick(item: EmojiParser.EmojiItem)
     }
 
-    private var mItems: List<EmojiParser.EmojiItem> = ArrayList()
-    private var mListener: OnEmojiClickListener? = null
-    private var mRowHeight: Int = 0
+    private var items: List<EmojiParser.EmojiItem> = emptyList()
 
-    @SuppressLint("NotifyDataSetChanged")
-    fun setRowHeight(height: Int) {
-        if (mRowHeight != height) {
-            mRowHeight = height
-            notifyDataSetChanged()
+    var onEmojiClickListener: OnEmojiClickListener? = null
+
+    var rowHeight: Int = 0
+        @SuppressLint("NotifyDataSetChanged")
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
         }
-    }
 
-    fun setItems(items: List<EmojiParser.EmojiItem>?) {
-        val newItems = items ?: ArrayList()
+    fun setItems(newItems: List<EmojiParser.EmojiItem>?) {
+        val updated = newItems ?: emptyList()
         val diffResult = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
-            override fun getOldListSize(): Int = mItems.size
+            override fun getOldListSize(): Int = items.size
 
-            override fun getNewListSize(): Int = newItems.size
+            override fun getNewListSize(): Int = updated.size
 
-            override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
-                return mItems[oldItemPosition].emoji == newItems[newItemPosition].emoji
-            }
+            override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
+                items[oldItemPosition].emoji == updated[newItemPosition].emoji
 
-            override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
-                val oldItem = mItems[oldItemPosition]
-                val newItem = newItems[newItemPosition]
-                return oldItem.emoji == newItem.emoji &&
-                    oldItem.description == newItem.description &&
-                    oldItem.group == newItem.group
-            }
+            override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
+                items[oldItemPosition] == updated[newItemPosition]
         })
-        mItems = newItems
+        items = updated
         diffResult.dispatchUpdatesTo(this)
     }
 
-    fun setOnEmojiClickListener(listener: OnEmojiClickListener?) {
-        mListener = listener
-    }
-
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): EmojiViewHolder {
-        @SuppressLint("AppCompatCustomView")
-        val b = object : Button(ContextThemeWrapper(mContext, R.style.CharacterButton), null, 0) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-                val width = measuredWidth
-                val targetHeight = if (mRowHeight > 0) {
-                    mRowHeight
-                } else {
-                    mContext.resources.getDimension(R.dimen.candidate_height).toInt()
-                }
-                val height = min(width, targetHeight)
-                setMeasuredDimension(width, height)
-            }
-        }
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
-        b.isAllCaps = false
-        b.setPadding(0, 0, 0, 0)
-        b.setBackgroundResource(R.drawable.bg_character_button_selector)
-
         val marginPx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
             2f,
-            mContext.resources.displayMetrics
+            context.resources.displayMetrics
         ).toInt()
-        val lp = RecyclerView.LayoutParams(
-            RecyclerView.LayoutParams.MATCH_PARENT,
-            RecyclerView.LayoutParams.WRAP_CONTENT
-        )
-        lp.setMargins(marginPx, marginPx, marginPx, marginPx)
-        b.layoutParams = lp
 
-        return EmojiViewHolder(b)
+        @SuppressLint("AppCompatCustomView")
+        val button = object : Button(ContextThemeWrapper(context, R.style.CharacterButton), null, 0) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                val width = measuredWidth
+                val targetHeight = if (rowHeight > 0) {
+                    rowHeight
+                } else {
+                    context.resources.getDimension(R.dimen.candidate_height).toInt()
+                }
+                setMeasuredDimension(width, min(width, targetHeight))
+            }
+        }.apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+            isAllCaps = false
+            setPadding(0, 0, 0, 0)
+            setBackgroundResource(R.drawable.bg_character_button_selector)
+            layoutParams = RecyclerView.LayoutParams(
+                RecyclerView.LayoutParams.MATCH_PARENT,
+                RecyclerView.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(marginPx, marginPx, marginPx, marginPx)
+            }
+        }
+
+        return EmojiViewHolder(button)
     }
 
     override fun onBindViewHolder(holder: EmojiViewHolder, position: Int) {
-        val item = mItems[position]
+        val item = items[position]
         holder.button.text = item.emoji
         holder.button.tag = item
         holder.button.setOnClickListener { v ->
-            val tagItem = v.tag as? EmojiParser.EmojiItem
-            if (tagItem != null) {
-                mListener?.onEmojiClick(tagItem)
-            }
+            (v.tag as? EmojiParser.EmojiItem)?.let { onEmojiClickListener?.onEmojiClick(it) }
         }
     }
 
-    override fun getItemCount(): Int = mItems.size
+    override fun getItemCount(): Int = items.size
 
     class EmojiViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-        @JvmField
         val button: Button = itemView as Button
     }
 }
