@@ -11,8 +11,6 @@ constraintlayout = "2.2.2"
 flexbox = "3.0.0"
 recyclerview = "1.4.0"
 viewpager2 = "1.1.0"
-#noinspection NewerVersionAvailable
-sudachi = "0.8.0"
 
 [libraries]
 junit = { group = "junit", name = "junit", version.ref = "junit" }
@@ -26,7 +24,6 @@ constraintlayout = { group = "androidx.constraintlayout", name = "constraintlayo
 flexbox = { group = "com.google.android.flexbox", name = "flexbox", version.ref = "flexbox" }
 recyclerview = { group = "androidx.recyclerview", name = "recyclerview", version.ref = "recyclerview" }
 viewpager2 = { group = "androidx.viewpager2", name = "viewpager2", version.ref = "viewpager2" }
-sudachi = { group = "com.worksap.nlp", name = "sudachi", version.ref = "sudachi" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -80,7 +80,6 @@ android {
 }
 
 dependencies {
-    implementation files('libs/jdbm-1.0.jar')
     implementation libs.appcompat
     implementation libs.material
     implementation libs.preference

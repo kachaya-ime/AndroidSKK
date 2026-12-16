@@ -1,13 +1,10 @@
 package io.github.kachaya.skk.engine
 
+import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import io.github.kachaya.skk.BuildConfig
-import jdbm.RecordManager
-import jdbm.RecordManagerFactory
-import jdbm.btree.BTree
-import jdbm.helper.StringComparator
-import jdbm.helper.Tuple
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
@@ -16,35 +13,32 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.regex.Pattern
+import java.util.zip.GZIPInputStream
 
 /**
  * SKK の辞書データを管理・検索するクラスです。
  *
- * アセット（raw リソース）から展開される読み取り専用の「システム辞書」と、
- * ユーザーの登録・学習内容を保持する書き込み可能な「ユーザー辞書」の 2 つを管理します。
- * 内部ストレージ上の JDBM データベースを使用して BTree インデックスを構築し、高速な検索を実現しています。
+ * アセット（`skk_dict.db.gz`）から展開される読み取り専用の「システム辞書」、
+ * 外部 SKK 辞書から取り込む「インポート辞書」、およびユーザーの登録・学習内容を保持する
+ * 書き込み可能な「ユーザー辞書」の 3 つを SQLite 3 データベースで管理します。
  */
 class Dictionary(context: Context) {
 
     /** アプリの内部ファイルディレクトリの絶対パス。 */
     private val filesDirPath: String = context.filesDir.absolutePath
 
-    /** システム辞書（読み取り専用）の BTree インスタンス。 */
-    private var mainDictBTree: BTree? = null
+    /** システム辞書（読み取り専用）の SQLiteDatabase。 */
+    private var mainDictDb: SQLiteDatabase? = null
 
-    /** インポート辞書の永続化を管理するレコードマネージャ。 */
-    private var importedDictRecMan: RecordManager? = null
+    /** インポート辞書（読み書き可能）の SQLiteDatabase。 */
+    private var importedDictDb: SQLiteDatabase? = null
 
-    /** インポート辞書（読み書き可能）の BTree インスタンス。 */
-    private var importedDictBTree: BTree? = null
-
-    /** ユーザー辞書の永続化を管理するレコードマネージャ。 */
-    private var userDictRecMan: RecordManager? = null
-
-    /** ユーザー辞書（読み書き可能）の BTree インスタンス。 */
-    private var userDictBTree: BTree? = null
+    /** ユーザー辞書（読み書き可能）の SQLiteDatabase。 */
+    private var userDictDb: SQLiteDatabase? = null
 
     /** ロールバック（Undo）機能のための前回操作キー。 */
     private var oldKey: String? = null
@@ -56,11 +50,6 @@ class Dictionary(context: Context) {
     val userDictionaryName: String
         get() = USER_DICT
 
-    /**
-     * デバッグビルド時のみログを出力する内部ユーティリティです。
-     *
-     * @param msg ログメッセージ
-     */
     private fun logI(msg: String) {
         if (BuildConfig.DEBUG) {
             Log.i(javaClass.simpleName, msg)
@@ -68,117 +57,212 @@ class Dictionary(context: Context) {
     }
 
     init {
-        // システム辞書のロード
-        try {
-            copySystemDict(context)
-            val recMan = RecordManagerFactory.createRecordManager("$filesDirPath/$MAIN_DICT")
-            mainDictBTree = BTree.load(recMan, recMan.getNamedObject(BTREE_NAME))
-        } catch (e: IOException) {
-            Log.e(TAG, "MainDictionary: ${e.message}")
-            mainDictBTree = null
+        logI("init: filesDirPath=$filesDirPath")
+        // システム辞書の展開・ロード（読み取り専用）
+        mainDictDb = try {
+            val dbFile = prepareSystemDict(context)
+            logI("MainDictionary: opening ${dbFile.absolutePath} (size=${dbFile.length()} bytes)")
+            SQLiteDatabase.openDatabase(
+                dbFile.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+            ).also { db ->
+                val totalEntries = runCatching {
+                    db.rawQuery("SELECT \"value\" FROM meta WHERE \"key\" = 'total_entries'", null).use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                }.getOrNull()
+                logI("MainDictionary: opened successfully (version=${db.version}, total_entries=$totalEntries)")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "MainDictionary init failed: ${e.javaClass.simpleName}: ${e.message}", e)
+            null
         }
+
         // インポート辞書のロード（存在しない場合は新規作成）
-        openOrCreateWritableDict(IMPORTED_DICT, "ImportedDictionary").let { (recMan, bTree) ->
-            importedDictRecMan = recMan
-            importedDictBTree = bTree
-        }
+        importedDictDb = openOrCreateWritableDict(IMPORTED_DICT_FILE, "ImportedDictionary")
+
         // ユーザー辞書のロード（存在しない場合は新規作成）
-        openOrCreateWritableDict(USER_DICT, "UserDictionary").let { (recMan, bTree) ->
-            userDictRecMan = recMan
-            userDictBTree = bTree
-        }
+        userDictDb = openOrCreateWritableDict(USER_DICT_FILE, "UserDictionary")
     }
 
-    private fun openOrCreateWritableDict(dictName: String, label: String): Pair<RecordManager?, BTree?> {
+    private fun openOrCreateWritableDict(fileName: String, label: String): SQLiteDatabase? {
         return try {
-            val recMan = RecordManagerFactory.createRecordManager("$filesDirPath/$dictName")
-            val recId = recMan.getNamedObject(BTREE_NAME)
-            val bTree = if (recId == 0L) {
-                BTree.createInstance(recMan, StringComparator()).also {
-                    recMan.setNamedObject(BTREE_NAME, it.recid)
-                    recMan.commit()
-                }
-            } else {
-                BTree.load(recMan, recId)
+            val dbFile = File(filesDirPath, fileName)
+            SQLiteDatabase.openOrCreateDatabase(dbFile, null).apply {
+                enableWriteAheadLogging()
+                execSQL(CREATE_ENTRIES_TABLE_SQL)
+            }.also { db ->
+                logI("$label: opened ${dbFile.absolutePath} (isOpen=${db.isOpen})")
             }
-            recMan to bTree
-        } catch (e: IOException) {
-            Log.e(TAG, "$label: ${e.message}")
-            null to null
+        } catch (e: Exception) {
+            Log.e(TAG, "$label init failed: ${e.javaClass.simpleName}: ${e.message}", e)
+            null
         }
     }
 
     /**
-     * アセットから、システム辞書の DB ファイルを内部ストレージへ展開します。
-     * ファイルサイズが一致する場合はコピーをスキップします。
+     * アセットの `skk_dict.db.gz` / `skk_dict.sha256.txt` から、システム辞書の SQLite DB を
+     * 内部ストレージへ展開・検証します。
      *
-     * @param context コンテキスト
-     * @throws IOException ファイルアクセスエラー時にスローされます
+     * 保存済みハッシュとアセットの SHA-256 が一致し、DB ファイルが存在する場合は展開をスキップします。
      */
     @Throws(IOException::class)
-    private fun copySystemDict(context: Context) {
-        val dbFile = File("$filesDirPath/$MAIN_DICT.db")
+    private fun prepareSystemDict(context: Context): File {
+        val dbFile = File(filesDirPath, MAIN_DICT_FILE)
+        val savedHashFile = File(filesDirPath, MAIN_DICT_SHA256_FILE)
 
-        try {
-            context.assets.openFd("$MAIN_DICT.db").use { afd ->
-                if (afd.length == dbFile.length()) {
-                    return
-                }
+        val expectedHash = runCatching {
+            context.assets.open(MAIN_DICT_SHA256_FILE).bufferedReader().use { it.readText().trim().lowercase(Locale.US) }
+        }.onFailure { e ->
+            Log.w(TAG, "prepareSystemDict: failed to read $MAIN_DICT_SHA256_FILE: ${e.message}")
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+        logI(
+            "prepareSystemDict: expectedHash=$expectedHash, " +
+                "dbExists=${dbFile.exists()} (size=${dbFile.length()}), " +
+                "savedHashExists=${savedHashFile.exists()}"
+        )
+
+        if (expectedHash != null && dbFile.exists() && savedHashFile.exists()) {
+            val savedHash = runCatching { savedHashFile.readText().trim().lowercase(Locale.US) }.getOrNull()
+            if (expectedHash == savedHash) {
+                logI("prepareSystemDict: hash matched, skipping extraction")
+                return dbFile
             }
-        } catch (_: Exception) {
+            logI("prepareSystemDict: hash mismatch (saved=$savedHash), re-extracting")
         }
 
-        context.assets.open("$MAIN_DICT.db").use { input ->
-            FileOutputStream(dbFile).use { output ->
-                input.copyTo(output, bufferSize = 16 * 1024)
-                output.flush()
+        val tmpFile = File(filesDirPath, "$MAIN_DICT_FILE.tmp")
+        val digest = MessageDigest.getInstance("SHA-256")
+        val startMs = System.currentTimeMillis()
+
+        try {
+            // AGP の mergeAssets は assets/*.gz を自動で展開して .gz を除いたファイル名で格納する。
+            // そのため skk_dict.db.gz が存在すれば gzip 展開し、なければ展開済みの skk_dict.db を直接読み込む。
+            val (assetName, rawStream, isGzipped) = try {
+                Triple(MAIN_DICT_GZ_ASSET, context.assets.open(MAIN_DICT_GZ_ASSET), true)
+            } catch (_: IOException) {
+                Triple(MAIN_DICT_FILE, context.assets.open(MAIN_DICT_FILE), false)
             }
+            logI("prepareSystemDict: copying $assetName (gzip=$isGzipped) -> ${tmpFile.absolutePath}")
+
+            var copiedBytes = 0L
+            rawStream.use { assetStream ->
+                val dataStream: InputStream = if (isGzipped) {
+                    GZIPInputStream(assetStream, 16 * 1024)
+                } else {
+                    assetStream
+                }
+                dataStream.use { source ->
+                    DigestInputStream(source, digest).use { digestStream ->
+                        FileOutputStream(tmpFile).use { output ->
+                            copiedBytes = digestStream.copyTo(output, bufferSize = 16 * 1024)
+                            output.flush()
+                        }
+                    }
+                }
+            }
+
+            val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+            val elapsedMs = System.currentTimeMillis() - startMs
+            logI("prepareSystemDict: extracted $copiedBytes bytes in ${elapsedMs}ms, actualHash=$actualHash")
+
+            if (expectedHash != null && actualHash != expectedHash) {
+                tmpFile.delete()
+                throw IOException("SHA-256 mismatch for $MAIN_DICT_FILE: expected=$expectedHash, actual=$actualHash")
+            }
+
+            if (dbFile.exists() && !tmpFile.renameTo(dbFile)) {
+                dbFile.delete()
+                if (!tmpFile.renameTo(dbFile)) {
+                    throw IOException("Failed to rename ${tmpFile.name} to ${dbFile.name}")
+                }
+            } else if (!dbFile.exists() && !tmpFile.renameTo(dbFile)) {
+                throw IOException("Failed to rename ${tmpFile.name} to ${dbFile.name}")
+            }
+
+            savedHashFile.writeText("$actualHash\n")
+            logI("prepareSystemDict: ready ${dbFile.absolutePath} (size=${dbFile.length()})")
+            return dbFile
+        } catch (e: IOException) {
+            Log.e(TAG, "prepareSystemDict failed: ${e.message}", e)
+            tmpFile.delete()
+            throw e
         }
     }
 
     /**
-     * 指定された BTree から、指定された文字列で始まるキーを前方一致で検索します。
-     * 検索結果は最大 5 件に制限されます。
-     *
-     * @param key   検索するプレフィックス文字列
-     * @param bTree 検索対象の BTree インスタンス
-     * @return 見つかったキーのリスト
+     * 指定された SQLite DB から、指定された見出し語の生データ（value）を検索します。
      */
-    private fun findKeys(key: String, bTree: BTree): MutableList<String> {
-        val list = mutableListOf<String>()
-        val tuple = Tuple()
-        try {
-            val browser = bTree.browse(key)
-            while (list.size < 5) {
-                if (!browser.getNext(tuple)) break
-                val str = tuple.key as String
-                if (!str.startsWith(key)) break
-                // 送りありエントリは（ここでは）飛ばす
-                if (RomajiConverter.isAlphabet(str[str.length - 1].code) && !RomajiConverter.isAlphabet(str[0].code)) {
-                    continue
-                }
-                list.add(str)
+    private fun findValue(db: SQLiteDatabase?, key: String): String? {
+        if (db == null || !db.isOpen) {
+            logI("findValue: db is null or closed (db=$db, key='$key')")
+            return null
+        }
+        return try {
+            db.rawQuery(SQL_SELECT_VALUE, arrayOf(key)).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
             }
-        } catch (_: IOException) {
+        } catch (e: Exception) {
+            Log.e(TAG, "findValue failed for key='$key': ${e.message}", e)
+            null
+        }
+    }
+
+    /**
+     * 指定された SQLite DB に見出し語と値を登録・更新します。
+     */
+    private fun putValue(db: SQLiteDatabase?, key: String, value: String) {
+        if (db == null || !db.isOpen) return
+        try {
+            val values = ContentValues(2).apply {
+                put(COL_KEY, key)
+                put(COL_VALUE, value)
+            }
+            db.insertWithOnConflict(TABLE_ENTRIES, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        } catch (e: Exception) {
+            Log.e(TAG, "putValue failed for key=$key: ${e.message}")
+        }
+    }
+
+    /**
+     * 指定された SQLite DB から、指定された文字列で始まるキーを前方一致で検索します。
+     * 検索結果は最大 5 件に制限されます。
+     */
+    private fun findKeys(key: String, db: SQLiteDatabase): MutableList<String> {
+        val list = mutableListOf<String>()
+        if (key.isEmpty() || !db.isOpen) return list
+
+        val upperBound = prefixUpperBound(key)
+        val sql = if (upperBound != null) SQL_PREFIX_KEYS_RANGE else SQL_PREFIX_KEYS_OPEN
+        val args = if (upperBound != null) arrayOf(key, upperBound) else arrayOf(key)
+
+        try {
+            db.rawQuery(sql, args).use { cursor ->
+                while (list.size < 5 && cursor.moveToNext()) {
+                    val str = cursor.getString(0)
+                    if (!str.startsWith(key)) break
+                    // 送りありエントリは（ここでは）飛ばす
+                    if (RomajiConverter.isAlphabet(str.last().code) && !RomajiConverter.isAlphabet(str.first().code)) {
+                        continue
+                    }
+                    list.add(str)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "findKeys failed for key=$key: ${e.message}")
         }
         return list
     }
 
     /**
-     * 指定された BTree から、指定された見出し語に対応する候補群（生データ）を抽出します。
-     *
-     * @param key 見出し語
-     * @param bTree 検索対象の BTree
-     * @return スラッシュで区切られた候補の配列。存在しない場合は null。
+     * 指定された SQLite DB から、指定された見出し語に対応する候補群（生データ）を抽出します。
      */
-    private fun getCandidatesFromBTree(key: String, bTree: BTree?): Array<String>? {
-        if (bTree == null) return null
-        val value: String = try {
-            bTree.find(key) as? String
-        } catch (_: IOException) {
-            return null
-        } ?: return null
-        return PAT_SLASH.split(value.substring(1))
+    private fun getCandidatesFromDb(key: String, db: SQLiteDatabase?): Array<String>? {
+        val value = findValue(db, key) ?: return null
+        val content = if (value.startsWith('/')) value.substring(1) else value
+        return PAT_SLASH.split(content)
     }
 
     /**
@@ -210,10 +294,15 @@ class Dictionary(context: Context) {
         val set1 = hashSetOf<String>()
         val lowerSearchKey = searchKey.lowercase(Locale.ENGLISH)
 
+        logI(
+            "findCandidates: key='$key', searchKey='$searchKey', okurigana=$okurigana, " +
+                "mainOpen=${mainDictDb?.isOpen}, importedOpen=${importedDictDb?.isOpen}, userOpen=${userDictDb?.isOpen}"
+        )
+
         // 1. インポート辞書の検索
-        var cands2 = getCandidatesFromBTree(searchKey, importedDictBTree)
+        var cands2 = getCandidatesFromDb(searchKey, importedDictDb)
         if (cands2 == null && searchKey != lowerSearchKey) {
-            cands2 = getCandidatesFromBTree(lowerSearchKey, importedDictBTree)
+            cands2 = getCandidatesFromDb(lowerSearchKey, importedDictDb)
         }
         cands2?.forEach { c ->
             if (c.isNotEmpty() && set1.add(c)) {
@@ -222,9 +311,9 @@ class Dictionary(context: Context) {
         }
 
         // 2. システム辞書の検索
-        var cands1 = getCandidatesFromBTree(searchKey, mainDictBTree)
+        var cands1 = getCandidatesFromDb(searchKey, mainDictDb)
         if (cands1 == null && searchKey != lowerSearchKey) {
-            cands1 = getCandidatesFromBTree(lowerSearchKey, mainDictBTree)
+            cands1 = getCandidatesFromDb(lowerSearchKey, mainDictDb)
         }
         cands1?.forEach { c ->
             if (c.isNotEmpty() && set1.add(c)) {
@@ -239,6 +328,11 @@ class Dictionary(context: Context) {
         }
         val list2 = entry?.candidates
         val userCandsSet = hashSetOf<String>()
+
+        logI(
+            "findCandidates hits: imported=${cands2?.size ?: 0}, " +
+                "main=${cands1?.size ?: 0}, user=${list2?.size ?: 0}"
+        )
 
         if (list1.isEmpty() && list2 == null) {
             return emptyList()
@@ -285,7 +379,6 @@ class Dictionary(context: Context) {
                     annotation = null
                 }
             }
-            // デコードおよび数値置換処理は Candidate クラス側で行われる
             Candidate(rawCand, template, annotation, nums, userCandsSet.contains(rawCand))
         }
     }
@@ -299,13 +392,13 @@ class Dictionary(context: Context) {
     fun findSuggestions(key: String): List<String> {
         val set = linkedSetOf<String>()
         val lowerKey = key.lowercase(Locale.ENGLISH)
-        mainDictBTree?.let { mainDict ->
+        mainDictDb?.let { mainDict ->
             set.addAll(findKeys(key, mainDict))
             if (key != lowerKey) {
                 set.addAll(findKeys(lowerKey, mainDict))
             }
         }
-        importedDictBTree?.let { importedDict ->
+        importedDictDb?.let { importedDict ->
             set.addAll(findKeys(key, importedDict))
             if (key != lowerKey) {
                 set.addAll(findKeys(lowerKey, importedDict))
@@ -313,7 +406,7 @@ class Dictionary(context: Context) {
         }
         val list = ArrayList(set)
 
-        userDictBTree?.let { userDict ->
+        userDictDb?.let { userDict ->
             val list2 = findKeys(key, userDict)
             var idx = 0
             for (s in list2) {
@@ -321,6 +414,7 @@ class Dictionary(context: Context) {
                 list.add(idx++, s)
             }
         }
+        logI("findSuggestions: key='$key' -> ${list.size} hits ($list)")
         return list
     }
 
@@ -331,57 +425,42 @@ class Dictionary(context: Context) {
     fun clearUserDictionary() {
         oldKey = null
         oldValue = null
-        val recMan = userDictRecMan ?: return
+        val db = userDictDb ?: return
         try {
-            val bTree = BTree.createInstance(recMan, StringComparator())
-            userDictBTree = bTree
-            recMan.setNamedObject(BTREE_NAME, bTree.recid)
-            recMan.commit()
+            db.delete(TABLE_ENTRIES, null, null)
             Log.d(TAG, "Cleared all entries from user dictionary.")
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             Log.e(TAG, "Failed to clear user dictionary", e)
             throw RuntimeException("Failed to clear user dictionary", e)
         }
     }
 
     /**
-     * ユーザー辞書のデータベースをディスクから再読み込みし、インメモリキャッシュをクリアします。
+     * ユーザー辞書のデータベースを再接続します。
      * 設定画面や辞書ツールで学習辞書が変更・削除された後に呼び出されます。
      */
     @Synchronized
     fun reloadUserDictionary() {
         oldKey = null
         oldValue = null
-        userDictRecMan?.let { oldRecMan ->
-            try {
-                oldRecMan.close()
-            } catch (_: Exception) {
-            }
-            userDictRecMan = null
+        userDictDb?.let { oldDb ->
+            runCatching { oldDb.close() }
+            userDictDb = null
         }
-        openOrCreateWritableDict(USER_DICT, "Failed to reload user dictionary").let { (recMan, bTree) ->
-            userDictRecMan = recMan
-            userDictBTree = bTree
-        }
+        userDictDb = openOrCreateWritableDict(USER_DICT_FILE, "UserDictionary (reload)")
     }
 
     /**
-     * インポート辞書のデータベースをディスクから再読み込みします。
+     * インポート辞書のデータベースを再接続します。
      * 外部辞書の追加やクリアが行われた後に呼び出されます。
      */
     @Synchronized
     fun reloadImportedDictionary() {
-        importedDictRecMan?.let { oldRecMan ->
-            try {
-                oldRecMan.close()
-            } catch (_: Exception) {
-            }
-            importedDictRecMan = null
+        importedDictDb?.let { oldDb ->
+            runCatching { oldDb.close() }
+            importedDictDb = null
         }
-        openOrCreateWritableDict(IMPORTED_DICT, "Failed to reload imported dictionary").let { (recMan, bTree) ->
-            importedDictRecMan = recMan
-            importedDictBTree = bTree
-        }
+        importedDictDb = openOrCreateWritableDict(IMPORTED_DICT_FILE, "ImportedDictionary (reload)")
     }
 
     /**
@@ -390,32 +469,17 @@ class Dictionary(context: Context) {
      * @param key 見出し語
      * @return スラッシュで区切られた候補の配列。存在しない場合は null。
      */
-    fun getMainDictCandidates(key: String): Array<String>? {
-        val value: String = try {
-            mainDictBTree?.find(key) as? String
-        } catch (e: IOException) {
-            throw RuntimeException(e)
-        } ?: return null
-        return PAT_SLASH.split(value.substring(1))
-    }
+    fun getMainDictCandidates(key: String): Array<String>? = getCandidatesFromDb(key, mainDictDb)
 
     /**
      * ユーザー辞書から指定された見出し語に対応するエントリを読み込み、構造化します。
-     *
-     * 空文字の混入によるデータ破損を防ぐため、パース時に厳密なフィルタリングを行います。
-     *
-     * @param key 見出し語
-     * @return 構造化されたエントリ。存在しない場合は null。
      */
     private fun getUserDictEntry(key: String): Entry? {
-        val value: String = try {
-            userDictBTree?.find(key) as? String
-        } catch (_: IOException) {
-            return null
-        } ?: return null
+        val value = findValue(userDictDb, key) ?: return null
+        val content = if (value.startsWith('/')) value.substring(1) else value
 
         val cd = mutableListOf<String>()
-        for (str in PAT_SLASH.split(value.substring(1))) {
+        for (str in PAT_SLASH.split(content)) {
             if (str.isEmpty() || str.startsWith("[")) break
             cd.add(str)
         }
@@ -441,14 +505,16 @@ class Dictionary(context: Context) {
      */
     fun exportUserDictionary(): MutableList<String> {
         val list = mutableListOf<String>()
-        val tuple = Tuple()
+        val db = userDictDb ?: return list
+        if (!db.isOpen) return list
         try {
-            userDictRecMan?.commit()
-            val browser = userDictBTree?.browse() ?: return list
-            while (browser.getNext(tuple)) {
-                list.add("${tuple.key} ${tuple.value}")
+            db.rawQuery(SQL_SELECT_ALL, null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    list.add("${cursor.getString(0)} ${cursor.getString(1)}")
+                }
             }
-        } catch (_: IOException) {
+        } catch (e: Exception) {
+            Log.e(TAG, "exportUserDictionary failed: ${e.message}")
         }
         return list
     }
@@ -477,10 +543,8 @@ class Dictionary(context: Context) {
         charsetName: String,
         listener: ImportProgressListener?
     ): Int {
-        val recMan = importedDictRecMan
-        if (importedDictBTree == null || recMan == null) {
-            return 0
-        }
+        val db = importedDictDb ?: return 0
+        if (!db.isOpen) return 0
 
         val charset = Charset.forName(charsetName)
         val decoder = charset.newDecoder()
@@ -491,69 +555,60 @@ class Dictionary(context: Context) {
         var count = 0
         var batch = 0
 
-        while (true) {
-            var line = br.readLine() ?: break
-            if (listener?.isCancelled() == true) break
+        db.beginTransaction()
+        try {
+            while (true) {
+                var line = br.readLine() ?: break
+                if (listener?.isCancelled() == true) break
 
-            if (line.startsWith(";;") || line.isBlank()) continue
+                if (line.startsWith(";;") || line.isBlank()) continue
 
-            val idx = line.indexOfFirst { it == ' ' || it == '\t' }
-            if (idx == -1) continue
+                val idx = line.indexOfFirst { it == ' ' || it == '\t' }
+                if (idx == -1) continue
 
-            line = normalizeKana(line)!!
-            val key = line.substring(0, idx).trim()
-            val candidatesPart = line.substring(idx + 1).trim()
+                line = normalizeKana(line)!!
+                val key = line.substring(0, idx).trim()
+                val candidatesPart = line.substring(idx + 1).trim()
 
-            if (key.isEmpty() || candidatesPart.isEmpty()) continue
+                if (key.isEmpty() || candidatesPart.isEmpty()) continue
 
-            mergeImportedEntry(key, candidatesPart)
+                mergeImportedEntry(db, key, candidatesPart)
 
-            count++
-            batch++
+                count++
+                batch++
 
-            if (batch >= 2000) {
-                recMan.commit()
-                batch = 0
-                listener?.onProgress(count, key)
+                if (batch >= 2000) {
+                    db.setTransactionSuccessful()
+                    db.endTransaction()
+                    db.beginTransaction()
+                    batch = 0
+                    listener?.onProgress(count, key)
+                }
             }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
 
-        recMan.commit()
         return count
     }
 
     /**
      * インポートした見出し語と候補群をインポート辞書にマージします。
-     *
-     * @param key 見出し語キー
-     * @param rawCandidatesPart 候補部分の文字列（例: "/候補1/候補2/"）
      */
-    private fun mergeImportedEntry(key: String, rawCandidatesPart: String) {
-        val bTree = importedDictBTree ?: return
-        val existingValue: String? = try {
-            bTree.find(key) as? String
-        } catch (_: IOException) {
-            null
-        }
-
+    private fun mergeImportedEntry(db: SQLiteDatabase, key: String, rawCandidatesPart: String) {
+        val existingValue = findValue(db, key)
         val content = rawCandidatesPart.removePrefix("/").removeSuffix("/")
 
         if (existingValue == null) {
-            val items = splitCandidates(content)
+            val items = splitCandidates(content).filter { it.isNotEmpty() }
             if (items.isEmpty()) return
 
-            val sb = StringBuilder("/")
-            for (item in items) {
-                if (item.isNotEmpty()) {
-                    sb.append(item).append('/')
-                }
+            val formatted = buildString {
+                append('/')
+                items.forEach { append(it).append('/') }
             }
-            if (sb.length <= 1) return
-
-            try {
-                bTree.insert(key, sb.toString(), true)
-            } catch (_: IOException) {
-            }
+            putValue(db, key, formatted)
             return
         }
 
@@ -575,30 +630,20 @@ class Dictionary(context: Context) {
 
         val newVal = buildString {
             append('/')
-            for (str in currentCands) {
-                append(str).append('/')
-            }
+            currentCands.forEach { append(it).append('/') }
         }
-
-        try {
-            bTree.insert(key, newVal, true)
-        } catch (_: IOException) {
-        }
+        putValue(db, key, newVal)
     }
 
     /**
      * インポート辞書の全内容を削除し、データベースをクリアします。
      */
     fun clearImportedDictionary() {
-        val recMan = importedDictRecMan
-        if (importedDictBTree == null || recMan == null) return
+        val db = importedDictDb ?: return
         try {
-            val bTree = BTree.createInstance(recMan, StringComparator())
-            importedDictBTree = bTree
-            recMan.setNamedObject(BTREE_NAME, bTree.recid)
-            recMan.commit()
+            db.delete(TABLE_ENTRIES, null, null)
             Log.d(TAG, "Cleared all entries from imported dictionary.")
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             Log.e(TAG, "Failed to clear imported dictionary", e)
         }
     }
@@ -609,16 +654,18 @@ class Dictionary(context: Context) {
      * @param entries 「キー 値」形式の文字列リスト
      */
     fun importUserDictionary(entries: List<String>) {
-        val bTree = userDictBTree ?: return
-        val recMan = userDictRecMan ?: return
-        for (entry in entries) {
-            val parts = PAT_SPACE.split(entry)
-            if (parts.size != 2) continue
-            try {
-                bTree.insert(parts[0], parts[1], true)
-                recMan.commit()
-            } catch (_: IOException) {
+        val db = userDictDb ?: return
+        if (!db.isOpen) return
+        db.beginTransaction()
+        try {
+            for (entry in entries) {
+                val parts = PAT_SPACE.split(entry)
+                if (parts.size != 2) continue
+                putValue(db, parts[0], parts[1])
             }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
     }
 
@@ -633,16 +680,15 @@ class Dictionary(context: Context) {
      * @param okuri  送り仮名。存在しない場合は null。
      */
     fun addEntry(key: String, valStr: String, okuri: String?) {
-        val bTree = userDictBTree
-        val recMan = userDictRecMan
-        if (bTree == null || recMan == null) {
+        val db = userDictDb
+        if (db == null || !db.isOpen) {
             Log.e(TAG, "User dictionary is not available for addEntry")
             return
         }
         logI("addEntry: key=$key, val=$valStr, okuri=$okuri")
 
         oldKey = key
-        val escapedVal = escape(valStr)!! // 保存前にエスケープを保証
+        val escapedVal = escape(valStr)!!
         val entry = getUserDictEntry(key)
 
         val newVal = if (entry == null) {
@@ -656,7 +702,7 @@ class Dictionary(context: Context) {
         } else {
             val cands = entry.candidates
             cands.remove(escapedVal)
-            cands.add(0, escapedVal) // 常に先頭に追加（学習）
+            cands.add(0, escapedVal)
 
             val okrs = entry.okuriBlocks
             if (okuri != null) {
@@ -674,44 +720,29 @@ class Dictionary(context: Context) {
                 }
             }
 
-            try {
-                oldValue = bTree.find(key) as? String
-            } catch (_: IOException) {
-            }
-
+            oldValue = findValue(db, key)
             formatEntry(cands, okrs)
         }
 
-        try {
-            bTree.insert(key, newVal, true)
-            recMan.commit()
-        } catch (_: IOException) {
-        }
+        putValue(db, key, newVal)
     }
 
     /**
      * ユーザー辞書から特定の見出し語に対応する特定の候補を削除します。
      * 削除の結果、エントリが空になった場合はエントリ自体を削除します。
-     *
-     * @param key    見出し語キー
-     * @param valStr 削除する候補の生データ
-     * @param okuri  送り仮名。送りなしの場合は null。
      */
     fun removeEntry(key: String, valStr: String, okuri: String?) {
-        val escapedVal = escape(valStr)!! // 比較前にエスケープ形式に統一
+        val escapedVal = escape(valStr)!!
         val entry = getUserDictEntry(key) ?: return
 
-        // 送りなし候補リストから削除
         entry.candidates.remove(escapedVal)
 
-        // 送りありブロックから削除
         if (okuri != null) {
             val it = entry.okuriBlocks.iterator()
             while (it.hasNext()) {
                 val lst = it.next()
                 if (lst[0] == okuri) {
                     lst.remove(escapedVal)
-                    // 送り仮名以外に候補がなくなったらブロックごと削除
                     if (lst.size <= 1) {
                         it.remove()
                     }
@@ -719,29 +750,19 @@ class Dictionary(context: Context) {
             }
         }
 
-        // 候補が完全になくなった場合はエントリ自体を削除
         if (entry.candidates.isEmpty() && entry.okuriBlocks.isEmpty()) {
             deleteEntry(key)
         } else {
-            val newVal = formatEntry(entry.candidates, entry.okuriBlocks)
-            try {
-                userDictBTree?.insert(key, newVal, true)
-                userDictRecMan?.commit()
-            } catch (_: IOException) {
-            }
+            putValue(userDictDb, key, formatEntry(entry.candidates, entry.okuriBlocks))
         }
     }
 
     /**
      * ユーザー辞書から特定のキーに対応するエントリを完全に削除します。
-     *
-     * @param key 削除する見出し語
      */
     fun deleteEntry(key: String) {
-        try {
-            userDictBTree?.remove(key)
-            userDictRecMan?.commit()
-        } catch (_: IOException) {
+        userDictDb?.takeIf { it.isOpen }?.let { db ->
+            runCatching { db.delete(TABLE_ENTRIES, "$COL_KEY = ?", arrayOf(key)) }
         }
         if (key == oldKey) {
             oldKey = null
@@ -751,89 +772,101 @@ class Dictionary(context: Context) {
 
     /**
      * 直前の [addEntry] 操作を取り消し、辞書の状態を 1 段階戻します。
-     * 再変換（Re-conversion）時などに、学習による順序変更をキャンセルするために使用されます。
      */
     fun rollback() {
         val key = oldKey ?: return
-        try {
-            val value = oldValue
-            if (value == null) {
-                userDictBTree?.remove(key)
-            } else {
-                userDictBTree?.insert(key, value, true)
+        val value = oldValue
+        if (value == null) {
+            userDictDb?.takeIf { it.isOpen }?.let { db ->
+                runCatching { db.delete(TABLE_ENTRIES, "$COL_KEY = ?", arrayOf(key)) }
             }
-            userDictRecMan?.commit()
-        } catch (_: IOException) {
+        } else {
+            putValue(userDictDb, key, value)
         }
         oldValue = null
         oldKey = null
     }
 
     /**
-     * 現在までのデータベースの変更をディスクへ永続化（フラッシュ）します。
+     * 現在までのデータベースの変更をディスクへ永続化します。
+     * （SQLite は単発書き込みごとに自動コミットされるため no-op です）
      */
     fun commitChanges() {
-        try {
-            userDictRecMan?.commit()
-        } catch (_: Exception) {
-        }
+        // SQLite auto-commits individual statements
     }
 
     /**
-     * データベースリソースをコミットして正常にクローズします。
+     * データベースリソースを正常にクローズします。
      */
     @Synchronized
     fun close() {
+        logI("close() called")
         oldKey = null
         oldValue = null
-        try {
-            userDictRecMan?.let { recMan ->
-                recMan.commit()
-                recMan.close()
-                userDictRecMan = null
-                userDictBTree = null
-            }
-        } catch (_: Exception) {
+        mainDictDb?.let { db ->
+            runCatching { db.close() }
+            mainDictDb = null
         }
-        try {
-            importedDictRecMan?.let { recMan ->
-                recMan.commit()
-                recMan.close()
-                importedDictRecMan = null
-                importedDictBTree = null
-            }
-        } catch (_: Exception) {
+        userDictDb?.let { db ->
+            runCatching { db.close() }
+            userDictDb = null
+        }
+        importedDictDb?.let { db ->
+            runCatching { db.close() }
+            importedDictDb = null
         }
     }
 
     /**
      * ユーザー辞書の 1 つのエントリを構造化した内部クラスです。
-     * SKK 辞書形式の文字列（例: "/候補1/候補2/[送り/候補3/]/") をパースして保持します。
      */
     class Entry(
-        /** 送りなしの変換候補リスト。 */
         val candidates: MutableList<String>,
-        /**
-         * 送りあり（動詞・形容詞等）の候補ブロックリスト。
-         * 各リストの 0 番目の要素が送り仮名、それ以降がその送りに対する候補です。
-         */
         val okuriBlocks: MutableList<MutableList<String>>
     )
 
     companion object {
         private const val TAG = "Dictionary"
 
-        /** システム辞書の DB ファイルベース名。 */
-        private const val MAIN_DICT = "skk_main_dict"
+        /** システム辞書の展開後 SQLite ファイル名。 */
+        private const val MAIN_DICT_FILE = "skk_dict.db"
 
-        /** インポート辞書の DB ファイルベース名。 */
-        private const val IMPORTED_DICT = "skk_imported_dict"
+        /** アセット内の gzip 圧縮システム辞書ファイル名。 */
+        private const val MAIN_DICT_GZ_ASSET = "skk_dict.db.gz"
 
-        /** ユーザー辞書の DB ファイルベース名。 */
+        /** システム辞書の SHA-256 ハッシュファイル名。 */
+        private const val MAIN_DICT_SHA256_FILE = "skk_dict.sha256.txt"
+
+        /** インポート辞書の SQLite ファイル名。 */
+        private const val IMPORTED_DICT_FILE = "skk_imported_dict.sqlite"
+
+        /** ユーザー辞書のベース名。 */
         private const val USER_DICT = "skk_user_dict"
 
-        /** DB 内で使用する BTree の名前。 */
-        private const val BTREE_NAME = "skk_dict"
+        /** ユーザー辞書の SQLite ファイル名。 */
+        private const val USER_DICT_FILE = "$USER_DICT.sqlite"
+
+        private const val TABLE_ENTRIES = "skk_entries"
+        private const val COL_KEY = "key"
+        private const val COL_VALUE = "value"
+
+        private const val CREATE_ENTRIES_TABLE_SQL =
+            "CREATE TABLE IF NOT EXISTS $TABLE_ENTRIES (" +
+                "\"$COL_KEY\" TEXT PRIMARY KEY, " +
+                "\"$COL_VALUE\" TEXT NOT NULL" +
+                ") WITHOUT ROWID"
+
+        private const val SQL_SELECT_VALUE =
+            "SELECT \"$COL_VALUE\" FROM $TABLE_ENTRIES WHERE \"$COL_KEY\" = ?"
+
+        private const val SQL_SELECT_ALL =
+            "SELECT \"$COL_KEY\", \"$COL_VALUE\" FROM $TABLE_ENTRIES ORDER BY \"$COL_KEY\""
+
+        private const val SQL_PREFIX_KEYS_RANGE =
+            "SELECT \"$COL_KEY\" FROM $TABLE_ENTRIES WHERE \"$COL_KEY\" >= ? AND \"$COL_KEY\" < ? ORDER BY \"$COL_KEY\""
+
+        private const val SQL_PREFIX_KEYS_OPEN =
+            "SELECT \"$COL_KEY\" FROM $TABLE_ENTRIES WHERE \"$COL_KEY\" >= ? ORDER BY \"$COL_KEY\""
 
         /** 見出し語内の数値を抽出・置換するための正規表現パターン。 */
         private val PAT_NUM_IN_KEY: Pattern = Pattern.compile("[0-9]+")
@@ -846,6 +879,21 @@ class Dictionary(context: Context) {
 
         /** スペース分割用パターン（Java String.split(" ") 互換）。 */
         private val PAT_SPACE: Pattern = Pattern.compile(" ")
+
+        /**
+         * 前方一致レンジスキャン（`key >= prefix AND key < upperBound`）用の上限文字列を計算します。
+         * 末尾の Unicode コードポイントを +1 した文字列を返します。
+         */
+        private fun prefixUpperBound(prefix: String): String? {
+            if (prefix.isEmpty()) return null
+            val lastIndex = prefix.offsetByCodePoints(prefix.length, -1)
+            val lastCp = prefix.codePointAt(lastIndex)
+            if (lastCp == Character.MAX_CODE_POINT) return null
+            return buildString {
+                append(prefix, 0, lastIndex)
+                appendCodePoint(lastCp + 1)
+            }
+        }
 
         private fun formatEntry(
             candidates: List<String>,
@@ -864,37 +912,19 @@ class Dictionary(context: Context) {
             append('/')
         }
 
-        /**
-         * 指定された候補が、指定された送り仮名の制約を満たしているか検証します。
-         *
-         * @param okurigana 送り仮名（例: "い"）
-         * @param s         検証対象の候補文字列（生データ）
-         * @param entry     検索された辞書エントリ
-         * @return 制約を満たしている（または制約がない）場合は true
-         */
         private fun validateForOkuri(okurigana: String?, s: String, entry: Entry): Boolean {
             if (okurigana == null) return true
             return entry.okuriBlocks.any { it[0] == okurigana && it.contains(s) }
         }
 
-        /**
-         * 語句を SKK 辞書のエスケープ形式（concat）に変換します。
-         * '/' や ';' が含まれる場合に必要です。
-         *
-         * @param valStr 変換対象の語句
-         * @return エスケープ済みの語句
-         */
         fun escape(valStr: String?): String? {
             if (valStr == null) return null
-            // すでに concat 形式ならそのまま
             if (valStr.startsWith("(concat \"") && valStr.endsWith("\")")) {
                 return valStr
             }
-            // 特殊文字が含まれていなければそのまま
             if ('/' !in valStr && ';' !in valStr) {
                 return valStr
             }
-            // 8進数エスケープ形式に置換
             return "(concat \"${valStr.replace(";", "\\073").replace("/", "\\057")}\")"
         }
 
@@ -914,10 +944,6 @@ class Dictionary(context: Context) {
             return -1
         }
 
-        /**
-         * SKK 辞書の候補文字列（rawCand）から、候補本体と注釈（アノテーション）を区切る ';' のインデックスを検索します。
-         * Lisp 式 (concat ...) 内のエスケープや文字列リテラルを考慮し、最初の非保護 ';' を探します。
-         */
         private fun findAnnotationSeparator(rawCand: String?): Int {
             if (rawCand.isNullOrEmpty()) return -1
             var inQuote = false
@@ -937,20 +963,8 @@ class Dictionary(context: Context) {
             return -1
         }
 
-        /**
-         * 仮名文字列内の結合用濁点表記（例: "う゛"）を単一の対応文字（"ゔ"）に正規化します。
-         *
-         * @param s 対象の文字列
-         * @return 正規化後の文字列
-         */
         fun normalizeKana(s: String?): String? = s?.replace("う゛", "\u3094")
 
-        /**
-         * スラッシュ（/）区切りの候補文字列を分割します（Lisp括弧を考慮）。
-         *
-         * @param s 候補部分の文字列
-         * @return 分割された各候補のリスト
-         */
         fun splitCandidates(s: String): MutableList<String> {
             val res = mutableListOf<String>()
             var start = 0
