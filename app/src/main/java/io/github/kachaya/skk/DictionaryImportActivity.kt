@@ -1,4 +1,4 @@
-package io.github.kachaya.skk
+﻿package io.github.kachaya.skk
 
 import android.content.Intent
 import android.net.Uri
@@ -15,7 +15,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.snackbar.Snackbar
-import io.github.kachaya.skk.engine.Dictionary
 import java.nio.charset.CharacterCodingException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -158,7 +157,7 @@ class DictionaryImportActivity : AppCompatActivity() {
             var importedCount = 0
             var errorException: Exception? = null
 
-            val listener = object : Dictionary.ImportProgressListener {
+            val listener = object : ImportProgressListener {
                 override fun onProgress(count: Int, currentKey: String) {
                     mainHandler.post { progressText.text = "$count 件処理済み ($currentKey)" }
                 }

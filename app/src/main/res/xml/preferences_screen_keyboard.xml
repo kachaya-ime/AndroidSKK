@@ -66,7 +66,7 @@
             android:title="記号バーの配列カスタマイズ"
             >
             <intent
-                android:targetClass="io.github.kachaya.skk.keyboard.KeyboardCustomizerActivity"
+                android:targetClass="io.github.kachaya.skk.KeyboardCustomizerActivity"
                 android:targetPackage="io.github.kachaya.skk"
                 >
                 <extra android:name="pref_key"
@@ -109,7 +109,7 @@
             android:title="QWERTYキー配列のカスタマイズ"
             >
             <intent
-                android:targetClass="io.github.kachaya.skk.keyboard.KeyboardCustomizerActivity"
+                android:targetClass="io.github.kachaya.skk.KeyboardCustomizerActivity"
                 android:targetPackage="io.github.kachaya.skk"
                 >
                 <extra android:name="pref_key"
@@ -152,7 +152,7 @@
             android:title="Tabletキー配列のカスタマイズ"
             >
             <intent
-                android:targetClass="io.github.kachaya.skk.keyboard.KeyboardCustomizerActivity"
+                android:targetClass="io.github.kachaya.skk.KeyboardCustomizerActivity"
                 android:targetPackage="io.github.kachaya.skk"
                 >
                 <extra android:name="pref_key"

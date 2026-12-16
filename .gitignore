@@ -27,8 +27,6 @@ google-services.json
 /app/release/
 /tool/build/
 /tool/bin/
-/app/src/androidTest/
-/app/src/test/
 
 # Project exclude paths
 /work/

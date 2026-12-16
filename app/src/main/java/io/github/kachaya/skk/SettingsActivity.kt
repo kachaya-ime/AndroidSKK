@@ -1,33 +1,22 @@
-package io.github.kachaya.skk
+﻿package io.github.kachaya.skk
 
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
-import android.view.KeyEvent
-import android.view.LayoutInflater
 import android.webkit.WebView
-import android.widget.Button
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.preference.EditTextPreference
 import androidx.preference.Preference
-import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
-import io.github.kachaya.skk.keyboard.KeyConfig
-import io.github.kachaya.skk.keyboard.LayoutManager
-import io.github.kachaya.skk.keyboard.PhysicalKeyBinding
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.util.TreeMap
 
 /**
- * SKK の動作設定やカスタマイズを行うための設定画面アクティビティです。
+ * 入力メソッドの動作設定やカスタマイズを行うための設定画面アクティビティです。
  *
  * Android Jetpack の Preference ライブラリを使用しており、入力ルール、表示設定、記号ボタンの定義などの
  * ユーザー設定を管理します。内部の [SettingsFragment] および各サブフラグメントが実際の UI 構築を担当します。
@@ -35,12 +24,12 @@ import java.util.TreeMap
 class SettingsActivity : AppCompatActivity(),
     PreferenceFragmentCompat.OnPreferenceStartFragmentCallback {
 
-    private val backupLauncher = registerForActivityResult(
+    internal val backupLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
         ::backupSettings
     )
 
-    private val restoreLauncher = registerForActivityResult(
+    internal val restoreLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument(),
         ::restoreSettings
     )
@@ -92,247 +81,6 @@ class SettingsActivity : AppCompatActivity(),
             }
         }
         return true
-    }
-
-    /**
-     * ルート設定画面のフラグメントクラスです。
-     */
-    class SettingsFragment : PreferenceFragmentCompat() {
-
-        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            InputService.setupDefaultPreferences(context)
-            setPreferencesFromResource(R.xml.root_preferences, rootKey)
-
-            findPreference<Preference>("legal_info")?.setOnPreferenceClickListener {
-                (activity as? SettingsActivity)?.showLegalInfoDialog()
-                true
-            }
-
-            findPreference<Preference>("app_version")?.summary = BuildConfig.VERSION_NAME
-
-            findPreference<Preference>("backup_settings")?.setOnPreferenceClickListener {
-                (activity as? SettingsActivity)?.backupLauncher?.launch("skk_backup.json")
-                true
-            }
-
-            findPreference<Preference>("restore_settings")?.setOnPreferenceClickListener {
-                (activity as? SettingsActivity)?.restoreLauncher?.launch(
-                    arrayOf("application/json", "text/plain")
-                )
-                true
-            }
-
-            findPreference<Preference>("reset_settings")?.setOnPreferenceClickListener {
-                AlertDialog.Builder(requireContext())
-                    .setTitle("設定の初期化")
-                    .setMessage("すべての設定を初期状態に戻しますか？\n（学習辞書は初期化されません）")
-                    .setPositiveButton("初期化") { _, _ ->
-                        val ctx = requireContext()
-                        PreferenceManager.getDefaultSharedPreferences(ctx).edit().clear().apply()
-                        LayoutManager.clearLayouts(ctx)
-                        InputService.setupDefaultPreferences(ctx)
-                        Toast.makeText(ctx, "設定を初期化しました", Toast.LENGTH_SHORT).show()
-                        activity?.recreate()
-                    }
-                    .setNegativeButton("キャンセル", null)
-                    .show()
-                true
-            }
-        }
-    }
-
-    /**
-     * 入力・変換設定サブ画面のフラグメントクラスです。
-     */
-    class InputSettingsFragment : PreferenceFragmentCompat() {
-        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            setPreferencesFromResource(R.xml.preferences_input, rootKey)
-        }
-    }
-
-    /**
-     * 物理キーボード設定サブ画面のフラグメントクラスです。
-     */
-    class PhysicalKeyboardSettingsFragment : PreferenceFragmentCompat() {
-
-        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            setPreferencesFromResource(R.xml.preferences_physical_keyboard, rootKey)
-
-            setupKeyPref(PhysicalKeyBinding.KEY_TOGGLE_EN_JP, "日英切り替えキー")
-            setupKeyPref(PhysicalKeyBinding.KEY_JAPANESE_MODE, "日本語モード変更キー")
-            setupKeyPref(PhysicalKeyBinding.KEY_ENGLISH_MODE, "英語モード変更キー")
-
-            findPreference<Preference>("open_system_hard_keyboard_settings")
-                ?.setOnPreferenceClickListener {
-                    openSystemPhysicalKeyboardSettings()
-                    true
-                }
-
-            updateKeyPrefEnabledState()
-        }
-
-        private fun openSystemPhysicalKeyboardSettings() {
-            val candidateIntents = listOf(
-                Intent(Settings.ACTION_HARD_KEYBOARD_SETTINGS),
-                Intent("android.settings.KEYBOARD_SETTINGS"), // Android 14+ (API 34+)
-                Intent(Settings.ACTION_INPUT_METHOD_SETTINGS),
-                Intent("android.settings.INPUT_METHOD_AND_LANGUAGE_SETTINGS"),
-                Intent(Settings.ACTION_SETTINGS)
-            )
-
-            val launched = candidateIntents.any { intent ->
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                runCatching { startActivity(intent) }.isSuccess
-            }
-
-            if (!launched) {
-                Toast.makeText(requireContext(), "システム設定画面を開けませんでした", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        private fun updateKeyPrefEnabledState() {
-            findPreference<PreferenceCategory>("category_mode_keys")?.apply {
-                isEnabled = true
-                summary = null
-            }
-        }
-
-        private fun setupKeyPref(
-            prefKey: String,
-            title: String,
-            defaultSerialized: String = PhysicalKeyBinding.getDefaultSerialized(prefKey)
-        ) {
-            val pref = findPreference<Preference>(prefKey) ?: return
-            val binding = PhysicalKeyBinding.load(requireContext(), prefKey)
-            pref.summary = binding.displayLabel
-
-            pref.setOnPreferenceClickListener {
-                showKeyCaptureDialog(pref, prefKey, defaultSerialized, title)
-                true
-            }
-        }
-
-        private fun showKeyCaptureDialog(
-            pref: Preference,
-            prefKey: String,
-            defaultSerialized: String,
-            title: String
-        ) {
-            val context = requireContext()
-            var capturedBinding = PhysicalKeyBinding.load(context, prefKey)
-
-            val dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_key_capture, null)
-            val keyLabelText = dialogView.findViewById<TextView>(R.id.text_captured_key)
-            val buttonClear = dialogView.findViewById<Button>(R.id.button_clear)
-            val buttonResetDefault = dialogView.findViewById<Button>(R.id.button_reset_default)
-
-            keyLabelText.text = capturedBinding.displayLabel
-
-            val dialog = AlertDialog.Builder(context)
-                .setTitle(title)
-                .setView(dialogView)
-                .setPositiveButton("保存") { _, _ ->
-                    PhysicalKeyBinding.save(context, prefKey, capturedBinding)
-                    pref.summary = capturedBinding.displayLabel
-                }
-                .setNegativeButton("キャンセル", null)
-                .create()
-
-            buttonClear.setOnClickListener {
-                capturedBinding = PhysicalKeyBinding(0)
-                keyLabelText.text = capturedBinding.displayLabel
-            }
-
-            buttonResetDefault.setOnClickListener {
-                capturedBinding = PhysicalKeyBinding.deserialize(defaultSerialized)
-                keyLabelText.text = capturedBinding.displayLabel
-            }
-
-            dialog.setOnKeyListener { _, keyCode, event ->
-                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-
-                if (keyCode == KeyEvent.KEYCODE_BACK && event.repeatCount == 0) {
-                    dialog.dismiss()
-                    return@setOnKeyListener true
-                }
-
-                // 単体の修飾キー（Fnキー, Shift, Ctrl, Alt）押下時は組み合わせキー入力を待つため無視
-                if (keyCode in MODIFIER_KEY_CODES) {
-                    return@setOnKeyListener true
-                }
-
-                val meta = PhysicalKeyBinding.getNormalizedMetaState(event)
-                capturedBinding = PhysicalKeyBinding(keyCode, meta)
-                keyLabelText.text = capturedBinding.displayLabel
-                true
-            }
-
-            dialog.show()
-        }
-
-        companion object {
-            private val MODIFIER_KEY_CODES = setOf(
-                KeyEvent.KEYCODE_FUNCTION,
-                KeyEvent.KEYCODE_SHIFT_LEFT,
-                KeyEvent.KEYCODE_SHIFT_RIGHT,
-                KeyEvent.KEYCODE_CTRL_LEFT,
-                KeyEvent.KEYCODE_CTRL_RIGHT,
-                KeyEvent.KEYCODE_ALT_LEFT,
-                KeyEvent.KEYCODE_ALT_RIGHT
-            )
-        }
-    }
-
-    /**
-     * 表示設定サブ画面のフラグメントクラスです。
-     */
-    class DisplaySettingsFragment : PreferenceFragmentCompat() {
-        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            setPreferencesFromResource(R.xml.preferences_display, rootKey)
-        }
-    }
-
-    /**
-     * 画面キーボード設定サブ画面のフラグメントクラスです。
-     */
-    class KeyboardSettingsFragment : PreferenceFragmentCompat() {
-        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            setPreferencesFromResource(R.xml.preferences_screen_keyboard, rootKey)
-        }
-    }
-
-    /**
-     * 辞書・学習設定サブ画面のフラグメントクラスです。
-     */
-    class DictionarySettingsFragment : PreferenceFragmentCompat() {
-        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            setPreferencesFromResource(R.xml.preferences_dictionary, rootKey)
-        }
-    }
-
-    /**
-     * Zenz AI 変換設定サブ画面のフラグメントクラスです。
-     */
-    class ZenzSettingsFragment : PreferenceFragmentCompat() {
-        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            setPreferencesFromResource(R.xml.preferences_zenz, rootKey)
-
-            bindSummaryWithDescription("zenz_temperature", "出力のランダム性（0.0で確定・安定）", "0.0")
-            bindSummaryWithDescription("zenz_top_p", "累積確率による候補絞り込み（上位N%）", "0.90")
-            bindSummaryWithDescription("zenz_top_k", "件数による候補絞り込み（上位N件）", "50")
-            bindSummaryWithDescription("zenz_threads", "推論に使用するCPUスレッド数", "4")
-            bindSummaryWithDescription("zenz_ctx_size", "LLMのコンテキストウィンドウサイズ", "512")
-            bindSummaryWithDescription("zenz_max_tokens", "1回の変換で生成する最大トークン数", "16")
-            bindSummaryWithDescription("zenz_max_candidates", "ブランチサンプリングで取得する候補数", "3")
-        }
-
-        private fun bindSummaryWithDescription(key: String, description: String, defaultValue: String) {
-            val pref = findPreference<EditTextPreference>(key) ?: return
-            pref.summaryProvider = Preference.SummaryProvider<EditTextPreference> {
-                val value = pref.text?.takeIf { it.isNotBlank() } ?: defaultValue
-                "$value （$description）"
-            }
-        }
     }
 
     /**
@@ -418,7 +166,7 @@ class SettingsActivity : AppCompatActivity(),
     /**
      * assets/legal_info.html から法的情報を WebView でダイアログ表示します。
      */
-    private fun showLegalInfoDialog() {
+    internal fun showLegalInfoDialog() {
         val webView = WebView(this).apply {
             loadUrl("file:///android_asset/legal_info.html")
         }

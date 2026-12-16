@@ -1,4 +1,4 @@
-package io.github.kachaya.skk
+﻿package io.github.kachaya.skk
 
 import android.content.BroadcastReceiver
 import android.content.Context

@@ -1,4 +1,4 @@
-package io.github.kachaya.skk
+﻿package io.github.kachaya.skk
 
 import android.os.Bundle
 import android.view.KeyEvent
@@ -12,8 +12,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import io.github.kachaya.skk.engine.KeyShortcutManager
-import io.github.kachaya.skk.engine.ShortcutAction
 
 /**
  * キーショートカットの設定・カスタマイズを行うアクティビティです。
@@ -23,17 +21,6 @@ class ShortcutActivity : AppCompatActivity() {
     private lateinit var listView: ListView
     private var adapter: ShortcutAdapter? = null
     private var mappings: MutableMap<Int, ShortcutAction> = mutableMapOf()
-
-    /**
-     * リストビューに表示するショートカット設定の 1 項目を表すデータクラスです。
-     */
-    private data class ShortcutItem(
-        val keyCode: Int,
-        val title: String,
-        val isReserved: Boolean,
-        val isSkkStandard: Boolean,
-        val summary: String
-    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,7 +41,7 @@ class ShortcutActivity : AppCompatActivity() {
                     Toast.makeText(this, "${item.title} はシステム予約のため変更できません", Toast.LENGTH_SHORT).show()
                 }
                 item.isSkkStandard -> {
-                    Toast.makeText(this, "${item.title} はSKK標準機能のため変更できません", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "${item.title} は標準予約機能のため変更できません", Toast.LENGTH_SHORT).show()
                 }
                 else -> showActionChoiceDialog(item)
             }
@@ -95,7 +82,7 @@ class ShortcutActivity : AppCompatActivity() {
             }
         }
 
-        adapter = ShortcutAdapter(items)
+        adapter = ShortcutAdapter(this, items)
         listView.adapter = adapter
     }
 
@@ -155,28 +142,5 @@ class ShortcutActivity : AppCompatActivity() {
             true
         }
         else -> super.onOptionsItemSelected(item)
-    }
-
-    /**
-     * ショートカットキー項目を ListView に表示するためのカスタムアダプターです。
-     */
-    private inner class ShortcutAdapter(items: List<ShortcutItem>) :
-        ArrayAdapter<ShortcutItem>(this@ShortcutActivity, R.layout.item_shortcut, items) {
-
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val view = convertView ?: layoutInflater.inflate(R.layout.item_shortcut, parent, false)
-            val titleView = view.findViewById<TextView>(R.id.key_title)
-            val summaryView = view.findViewById<TextView>(R.id.action_summary)
-
-            getItem(position)?.let { item ->
-                titleView.text = item.title
-                summaryView.text = item.summary
-
-                val alpha = if (item.isReserved || item.isSkkStandard) 0.5f else 1.0f
-                titleView.alpha = alpha
-                summaryView.alpha = alpha
-            }
-            return view
-        }
     }
 }

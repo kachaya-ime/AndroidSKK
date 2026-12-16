@@ -1,4 +1,4 @@
-package io.github.kachaya.skk
+﻿package io.github.kachaya.skk
 
 import android.content.Intent
 import android.os.Bundle
@@ -12,7 +12,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.snackbar.Snackbar
-import io.github.kachaya.skk.engine.Dictionary
 
 /**
  * ユーザー辞書の内容を管理するための管理用アクティビティです。
@@ -194,10 +193,4 @@ class DictionaryTool : AppCompatActivity() {
             .setNegativeButton("いいえ", null)
             .show()
     }
-
-    private data class CandidateItem(
-        val displayText: String,
-        val rawValue: String,
-        val okurigana: String?
-    )
 }

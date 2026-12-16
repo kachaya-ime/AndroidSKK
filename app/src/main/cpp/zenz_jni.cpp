@@ -66,7 +66,7 @@ extern "C" {
  * GGUF モデルファイルを読み込み、llama_context を初期化します。
  */
 JNIEXPORT jboolean JNICALL
-Java_io_github_kachaya_ime_zenz_ZenzNative_nativeInit(
+Java_io_github_kachaya_skk_ZenzNative_nativeInit(
         JNIEnv *env, jobject /* this */, jstring jmodelPath, jint nThreads, jint nCtx, jint nGpuLayers) {
     std::lock_guard<std::mutex> lock(g_zenz.mtx);
     try {
@@ -124,7 +124,7 @@ Java_io_github_kachaya_ime_zenz_ZenzNative_nativeInit(
  * モデルおよび context が正常に読み込まれているか確認します。
  */
 JNIEXPORT jboolean JNICALL
-Java_io_github_kachaya_ime_zenz_ZenzNative_nativeIsLoaded(JNIEnv *env, jobject /* this */) {
+Java_io_github_kachaya_skk_ZenzNative_nativeIsLoaded(JNIEnv *env, jobject /* this */) {
     std::lock_guard<std::mutex> lock(g_zenz.mtx);
     return (g_zenz.model != nullptr && g_zenz.ctx != nullptr) ? JNI_TRUE : JNI_FALSE;
 }
@@ -133,7 +133,7 @@ Java_io_github_kachaya_ime_zenz_ZenzNative_nativeIsLoaded(JNIEnv *env, jobject /
  * モデルおよび context のリソースを解放します。
  */
 JNIEXPORT void JNICALL
-Java_io_github_kachaya_ime_zenz_ZenzNative_nativeClose(JNIEnv *env, jobject /* this */) {
+Java_io_github_kachaya_skk_ZenzNative_nativeClose(JNIEnv *env, jobject /* this */) {
     std::lock_guard<std::mutex> lock(g_zenz.mtx);
     if (g_zenz.ctx) {
         llama_free(g_zenz.ctx);
@@ -149,7 +149,7 @@ Java_io_github_kachaya_ime_zenz_ZenzNative_nativeClose(JNIEnv *env, jobject /* t
  * テキスト文字列をトークンID配列に変換します。
  */
 JNIEXPORT jintArray JNICALL
-Java_io_github_kachaya_ime_zenz_ZenzNative_nativeTokenize(
+Java_io_github_kachaya_skk_ZenzNative_nativeTokenize(
         JNIEnv *env, jobject /* this */, jstring jtext, jboolean parseSpecial) {
     std::lock_guard<std::mutex> lock(g_zenz.mtx);
     if (!g_zenz.model || !jtext) {
@@ -192,7 +192,7 @@ Java_io_github_kachaya_ime_zenz_ZenzNative_nativeTokenize(
  * コンテキストの最大長(n_ctx)を取得します。
  */
 JNIEXPORT jint JNICALL
-Java_io_github_kachaya_ime_zenz_ZenzNative_nativeGetCtxSize(JNIEnv *env, jobject /* this */) {
+Java_io_github_kachaya_skk_ZenzNative_nativeGetCtxSize(JNIEnv *env, jobject /* this */) {
     std::lock_guard<std::mutex> lock(g_zenz.mtx);
     if (g_zenz.ctx) {
         return static_cast<jint>(llama_n_ctx(g_zenz.ctx));
@@ -204,7 +204,7 @@ Java_io_github_kachaya_ime_zenz_ZenzNative_nativeGetCtxSize(JNIEnv *env, jobject
  * KV キャッシュを全消去します。
  */
 JNIEXPORT void JNICALL
-Java_io_github_kachaya_ime_zenz_ZenzNative_nativeClearKvCache(JNIEnv *env, jobject /* this */) {
+Java_io_github_kachaya_skk_ZenzNative_nativeClearKvCache(JNIEnv *env, jobject /* this */) {
     std::lock_guard<std::mutex> lock(g_zenz.mtx);
     if (g_zenz.ctx) {
         llama_kv_cache_clear(g_zenz.ctx);
@@ -215,7 +215,7 @@ Java_io_github_kachaya_ime_zenz_ZenzNative_nativeClearKvCache(JNIEnv *env, jobje
  * 指定位置(pos)以降の KV キャッシュを削除します（Prefix Caching用）。
  */
 JNIEXPORT void JNICALL
-Java_io_github_kachaya_ime_zenz_ZenzNative_nativeClearKvCacheAfter(JNIEnv *env, jobject /* this */, jint pos) {
+Java_io_github_kachaya_skk_ZenzNative_nativeClearKvCacheAfter(JNIEnv *env, jobject /* this */, jint pos) {
     std::lock_guard<std::mutex> lock(g_zenz.mtx);
     if (g_zenz.ctx) {
         llama_kv_cache_seq_rm(g_zenz.ctx, 0, pos, -1);
@@ -226,7 +226,7 @@ Java_io_github_kachaya_ime_zenz_ZenzNative_nativeClearKvCacheAfter(JNIEnv *env, 
  * トークン列をデコード(評価)します。
  */
 JNIEXPORT jboolean JNICALL
-Java_io_github_kachaya_ime_zenz_ZenzNative_nativeEvalTokens(
+Java_io_github_kachaya_skk_ZenzNative_nativeEvalTokens(
         JNIEnv *env, jobject /* this */, jintArray jtokens, jint startPos, jint nTokens) {
     std::lock_guard<std::mutex> lock(g_zenz.mtx);
     if (!g_zenz.ctx || !jtokens || nTokens <= 0) {
@@ -265,7 +265,7 @@ Java_io_github_kachaya_ime_zenz_ZenzNative_nativeEvalTokens(
  * サンプリングパラメータ (temperature, topK, topP) に基づき次のトークンIDを1つサンプリングします。
  */
 JNIEXPORT jint JNICALL
-Java_io_github_kachaya_ime_zenz_ZenzNative_nativeSampleToken(
+Java_io_github_kachaya_skk_ZenzNative_nativeSampleToken(
         JNIEnv *env, jobject /* this */, jfloat temperature, jint topK, jfloat topP) {
     std::lock_guard<std::mutex> lock(g_zenz.mtx);
     if (!g_zenz.ctx || !g_zenz.model) {
@@ -305,7 +305,7 @@ Java_io_github_kachaya_ime_zenz_ZenzNative_nativeSampleToken(
  * 確率上位 K 個の候補トークンID配列を取得します（複数候補・分岐生成用）。
  */
 JNIEXPORT jintArray JNICALL
-Java_io_github_kachaya_ime_zenz_ZenzNative_nativeSampleTopKTokens(JNIEnv *env, jobject /* this */, jint k) {
+Java_io_github_kachaya_skk_ZenzNative_nativeSampleTopKTokens(JNIEnv *env, jobject /* this */, jint k) {
     std::lock_guard<std::mutex> lock(g_zenz.mtx);
     if (!g_zenz.ctx || !g_zenz.model || k <= 0) {
         return nullptr;
@@ -350,7 +350,7 @@ Java_io_github_kachaya_ime_zenz_ZenzNative_nativeSampleTopKTokens(JNIEnv *env, j
  * トークンIDを対応する UTF-8 バイト配列(Piece)へ変換します。
  */
 JNIEXPORT jbyteArray JNICALL
-Java_io_github_kachaya_ime_zenz_ZenzNative_nativeTokenToPiece(JNIEnv *env, jobject /* this */, jint token) {
+Java_io_github_kachaya_skk_ZenzNative_nativeTokenToPiece(JNIEnv *env, jobject /* this */, jint token) {
     std::lock_guard<std::mutex> lock(g_zenz.mtx);
     if (!g_zenz.model) {
         return nullptr;
@@ -380,7 +380,7 @@ Java_io_github_kachaya_ime_zenz_ZenzNative_nativeTokenToPiece(JNIEnv *env, jobje
  * モデルの EOS (End of Sequence) トークンIDを取得します。
  */
 JNIEXPORT jint JNICALL
-Java_io_github_kachaya_ime_zenz_ZenzNative_nativeGetEosToken(JNIEnv *env, jobject /* this */) {
+Java_io_github_kachaya_skk_ZenzNative_nativeGetEosToken(JNIEnv *env, jobject /* this */) {
     std::lock_guard<std::mutex> lock(g_zenz.mtx);
     if (!g_zenz.model) {
         return -1;

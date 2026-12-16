@@ -12,42 +12,42 @@
         android:key="pref_input"
         android:summary="起動時モード、句読点、自動モード切替など"
         android:title="入力設定"
-        app:fragment="io.github.kachaya.skk.SettingsActivity$InputSettingsFragment"
+        app:fragment="io.github.kachaya.skk.InputSettingsFragment"
         />
 
     <Preference
         android:key="pref_display"
         android:summary="▽▼表示、ツールチップなど"
         android:title="表示設定"
-        app:fragment="io.github.kachaya.skk.SettingsActivity$DisplaySettingsFragment"
+        app:fragment="io.github.kachaya.skk.DisplaySettingsFragment"
         />
 
     <Preference
         android:key="pref_physical_keyboard"
         android:summary="物理キーボード種別、SandS、モード切替キー、ショートカットなど"
         android:title="物理キーボード設定"
-        app:fragment="io.github.kachaya.skk.SettingsActivity$PhysicalKeyboardSettingsFragment"
+        app:fragment="io.github.kachaya.skk.PhysicalKeyboardSettingsFragment"
         />
 
     <Preference
         android:key="pref_keyboard"
         android:summary="キーボード種別・高さ、キー配列カスタマイズ、候補表示など"
         android:title="画面キーボード設定"
-        app:fragment="io.github.kachaya.skk.SettingsActivity$KeyboardSettingsFragment"
+        app:fragment="io.github.kachaya.skk.KeyboardSettingsFragment"
         />
 
     <Preference
         android:key="pref_dictionary"
         android:summary="変換学習、ユーザー辞書ツール、外部辞書インポートなど"
         android:title="辞書・学習設定"
-        app:fragment="io.github.kachaya.skk.SettingsActivity$DictionarySettingsFragment"
+        app:fragment="io.github.kachaya.skk.DictionarySettingsFragment"
         />
 
     <Preference
         android:key="pref_zenz"
         android:summary="モデルパス、スレッド数、生成・サンプリングパラメータなど"
         android:title="Zenz AI 変換設定"
-        app:fragment="io.github.kachaya.skk.SettingsActivity$ZenzSettingsFragment"
+        app:fragment="io.github.kachaya.skk.ZenzSettingsFragment"
         />
 
     <PreferenceCategory

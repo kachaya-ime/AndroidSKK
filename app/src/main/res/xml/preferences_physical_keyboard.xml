@@ -14,11 +14,6 @@
             android:summary="スペースキーをShiftキーとして動作させます（SandS）"
             android:title="SandS (Space and Shift)"
             />
-        <Preference
-            android:key="open_system_hard_keyboard_settings"
-            android:summary="システムの言語と入力（物理キーボード・レイアウト）設定を開きます"
-            android:title="OSの物理キーボード設定を開く"
-            />
     </PreferenceCategory>
 
     <PreferenceCategory
