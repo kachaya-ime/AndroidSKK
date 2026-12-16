@@ -48,6 +48,7 @@ class HardwareKeyDispatcher(
                     return true
                 }
             }
+
             KeyEvent.KEYCODE_ENTER -> {
                 if (isEnterUsed) {
                     isEnterUsed = false
@@ -170,6 +171,7 @@ class HardwareKeyDispatcher(
                     return true
                 }
             }
+
             KeyEvent.KEYCODE_SPACE -> {
                 if (service.sandS) {
                     spacePressed = true
@@ -178,10 +180,12 @@ class HardwareKeyDispatcher(
                 }
                 return true
             }
+
             KeyEvent.KEYCODE_DPAD_UP,
             KeyEvent.KEYCODE_DPAD_DOWN,
             KeyEvent.KEYCODE_DPAD_LEFT,
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (currentEngine?.handleDpad(keyCode) == true) return true
+
             else -> if (translateKeyDown(event)) return true
         }
 

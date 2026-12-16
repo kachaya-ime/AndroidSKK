@@ -143,14 +143,17 @@ class DictionaryTool : AppCompatActivity() {
             finish()
             true
         }
+
         R.id.menu_export_user -> {
             onClickExportDictionary()
             true
         }
+
         R.id.menu_clear_user -> {
             onClickClearUserDictionary()
             true
         }
+
         else -> super.onOptionsItemSelected(item)
     }
 

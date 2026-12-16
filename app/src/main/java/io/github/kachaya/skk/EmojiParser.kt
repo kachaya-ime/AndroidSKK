@@ -11,22 +11,31 @@ object EmojiParser {
     private const val TAG = "EmojiParser"
 
     /**
+     * 絵文字データ（文字、説明、グループ名）を保持するデータクラス。
+     */
+    data class Item(
+        val emoji: String,
+        val description: String,
+        val group: String
+    )
+
+    /**
      * emoji.txt を読み込み、グループごとに分類したマップを返します。
      * デバイスのフォントが対応していない（描画不能な）絵文字は自動的にフィルタリングします。
      *
      * @param context コンテキスト
-     * @return グループ名をキーとする EmojiItem リストのマップ
+     * @return グループ名をキーとする Item リストのマップ
      */
-    fun parse(context: Context): Map<String, List<EmojiItem>> {
+    fun parse(context: Context): Map<String, List<Item>> {
         val text = AssetLoader.loadAssetString(context, "emoji.txt")
             ?: return getFallbackEmojis()
 
-        val groupMap = linkedMapOf<String, MutableList<EmojiItem>>()
+        val groupMap = linkedMapOf<String, MutableList<Item>>()
         val paint = Paint()
 
         try {
             var currentGroup = "Smileys & Emotion"
-            var currentItems: MutableList<EmojiItem>? = null
+            var currentItems: MutableList<Item>? = null
             for (rawLine in text.lineSequence()) {
                 val trimmed = rawLine.trim()
                 if (trimmed.isEmpty()) continue
@@ -36,13 +45,13 @@ object EmojiParser {
                     groupMap[currentGroup] = currentItems
                     continue
                 }
-                val items = currentItems ?: mutableListOf<EmojiItem>().also {
+                val items = currentItems ?: mutableListOf<Item>().also {
                     currentItems = it
                     groupMap[currentGroup] = it
                 }
                 // デバイスのフォントで描画可能な絵文字のみ追加
                 if (paint.hasGlyph(trimmed)) {
-                    items.add(EmojiItem(trimmed, "", currentGroup))
+                    items.add(Item(trimmed, "", currentGroup))
                 }
             }
         } catch (e: Exception) {
@@ -55,13 +64,13 @@ object EmojiParser {
         return groupMap.ifEmpty { getFallbackEmojis() }
     }
 
-    private fun getFallbackEmojis(): Map<String, List<EmojiItem>> = linkedMapOf(
+    private fun getFallbackEmojis(): Map<String, List<Item>> = linkedMapOf(
         "Smileys & Emotion" to listOf(
-            EmojiItem("😀", "grinning face", "Smileys & Emotion"),
-            EmojiItem("😂", "face with tears of joy", "Smileys & Emotion"),
-            EmojiItem("😍", "smiling face with heart-eyes", "Smileys & Emotion"),
-            EmojiItem("👍", "thumbs up", "People & Body"),
-            EmojiItem("❤️", "red heart", "Smileys & Emotion")
+            Item("😀", "grinning face", "Smileys & Emotion"),
+            Item("😂", "face with tears of joy", "Smileys & Emotion"),
+            Item("😍", "smiling face with heart-eyes", "Smileys & Emotion"),
+            Item("👍", "thumbs up", "People & Body"),
+            Item("❤️", "red heart", "Smileys & Emotion")
         )
     )
 }

@@ -28,6 +28,7 @@ data class KeyConfig(
             CODE_RIGHT,
             CODE_UP,
             CODE_DOWN -> true
+
             else -> false
         }
 

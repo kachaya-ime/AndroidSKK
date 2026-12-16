@@ -14,8 +14,8 @@ import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.net.toUri
 import com.google.android.material.snackbar.Snackbar
-import java.nio.charset.CharacterCodingException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -76,7 +76,7 @@ class DictionaryImportActivity : AppCompatActivity() {
             .setItems(entries.map { it.first }.toTypedArray()) { _, which ->
                 val targetUrl = entries[which].second
                 runCatching {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                    startActivity(Intent(Intent.ACTION_VIEW, targetUrl.toUri()))
                 }.onSuccess {
                     showSnackbar("ダウンロード完了後、「ローカルファイルからインポート」を選択してください", Snackbar.LENGTH_LONG)
                 }.onFailure {
@@ -207,6 +207,7 @@ class DictionaryImportActivity : AppCompatActivity() {
                             .setPositiveButton("OK", null)
                             .show()
                     }
+
                     else -> showSnackbar("$finalCount 件のエントリをインポートしました", Snackbar.LENGTH_LONG)
                 }
             }

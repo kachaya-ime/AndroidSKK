@@ -63,14 +63,6 @@ class CandidateBarController(
     }
 
     /**
-     * 候補一覧を折りたたみ状態にします。
-     */
-    fun collapse() {
-        isExpanded = false
-        onExpansionChanged()
-    }
-
-    /**
      * 展開状態に応じて ScrollView の高さや表示切り替えを行います。
      */
     fun updateExpansionUi(expectedKeyboardHeight: Int) {
@@ -204,6 +196,7 @@ class CandidateBarController(
                         when {
                             chipTop < scroll.scrollY + padding ->
                                 scroll.smoothScrollTo(0, max(0, chipTop - padding))
+
                             chipBottom > scroll.scrollY + viewHeight - padding ->
                                 scroll.smoothScrollTo(0, chipBottom - viewHeight + padding)
                         }
@@ -237,8 +230,8 @@ class CandidateBarController(
         isExpanded = false
         val keyboardType = keyboardTypeProvider()
         val showBarWhenEmpty = keepCandidateBarVisible &&
-            PrefKeys.KEYBOARD_TYPE_NONE != keyboardType &&
-            !isFloatingCandidateEnabled()
+                PrefKeys.KEYBOARD_TYPE_NONE != keyboardType &&
+                !isFloatingCandidateEnabled()
 
         val barVisibility = if (showBarWhenEmpty) VISIBLE else GONE
         candidateBarLayout?.visibility = barVisibility

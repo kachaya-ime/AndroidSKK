@@ -24,15 +24,19 @@ class SymbolKeyboardView @JvmOverloads constructor(
 
     /** 1つ目の記号セット。 */
     private var symbolsPrimary: List<KeyConfig> = emptyList()
+
     /** 2つ目（切り替え後）の記号セット。 */
     private var symbolsSecondary: List<KeyConfig> = emptyList()
+
     /** 表示される最大ボタン数。 */
     private var maxButtonCount: Int = 0
+
     /** 現在、2つ目の記号セットを表示中かどうか。 */
     private var isAlternativeSymbols: Boolean = false
 
     /** 表示中の記号ボタンのリスト。 */
     private val symbolButtons = mutableListOf<Button>()
+
     /** レイアウト（セット）を切り替えるためのトグルボタン。 */
     private val toggleKeyboardButton: ImageButton
 

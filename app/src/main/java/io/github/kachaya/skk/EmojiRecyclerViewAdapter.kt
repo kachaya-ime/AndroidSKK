@@ -22,9 +22,9 @@ class EmojiRecyclerViewAdapter(
         val button: Button = itemView as Button
     }
 
-    private var items: List<EmojiItem> = emptyList()
+    private var items: List<EmojiParser.Item> = emptyList()
 
-    var onEmojiClick: ((EmojiItem) -> Unit)? = null
+    var onEmojiClick: ((EmojiParser.Item) -> Unit)? = null
 
     var rowHeight: Int = 0
         @SuppressLint("NotifyDataSetChanged")
@@ -35,7 +35,7 @@ class EmojiRecyclerViewAdapter(
             }
         }
 
-    fun setItems(newItems: List<EmojiItem>?) {
+    fun setItems(newItems: List<EmojiParser.Item>?) {
         val updated = newItems ?: emptyList()
         val diffResult = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
             override fun getOldListSize(): Int = items.size
@@ -92,7 +92,7 @@ class EmojiRecyclerViewAdapter(
         holder.button.text = item.emoji
         holder.button.tag = item
         holder.button.setOnClickListener { v ->
-            (v.tag as? EmojiItem)?.let { onEmojiClick?.invoke(it) }
+            (v.tag as? EmojiParser.Item)?.let { onEmojiClick?.invoke(it) }
         }
     }
 

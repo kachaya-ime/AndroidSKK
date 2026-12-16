@@ -9,22 +9,13 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
-import android.widget.ScrollView
-import android.widget.TextView
-import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.preference.PreferenceManager
-import com.google.android.flexbox.FlexboxLayout
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -179,8 +170,8 @@ class InputView(
 
         val config = context.resources.configuration
         val hasHardwareKeyboard = config.keyboard != Configuration.KEYBOARD_NOKEYS &&
-            config.keyboard != Configuration.KEYBOARD_UNDEFINED &&
-            config.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES
+                config.keyboard != Configuration.KEYBOARD_UNDEFINED &&
+                config.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES
 
         val isPhysical = inputService?.hasHardwareKeyboardConnected() ?: hasHardwareKeyboard
         val showSymbolBar = prefs.getBoolean(PrefKeys.PHYSICAL_KEYBOARD_SHOW_SYMBOL_BAR, true)
@@ -213,12 +204,12 @@ class InputView(
         val newTabletAlign = prefs.getString(PrefKeys.TABLET_ALIGN, "right") ?: "right"
 
         var changed = keyboardType == null ||
-            type != keyboardType ||
-            updatedAt != layoutUpdatedAt ||
-            prevStrokeWidthScale != newStrokeWidthScale ||
-            prevTabletWidthScale != newTabletWidthScale ||
-            prevStrokeAlign != newStrokeAlign ||
-            prevTabletAlign != newTabletAlign
+                type != keyboardType ||
+                updatedAt != layoutUpdatedAt ||
+                prevStrokeWidthScale != newStrokeWidthScale ||
+                prevTabletWidthScale != newTabletWidthScale ||
+                prevStrokeAlign != newStrokeAlign ||
+                prevTabletAlign != newTabletAlign
 
         strokeAlign = newStrokeAlign
         tabletAlign = newTabletAlign
@@ -272,7 +263,7 @@ class InputView(
             resources.displayMetrics
         )
         val newAdjustedCandidateHeight = (resources.getDimension(R.dimen.candidate_height) *
-            (candidateFontSizeSp / 24.0f) * candidateHeightScale).toInt()
+                (candidateFontSizeSp / 24.0f) * candidateHeightScale).toInt()
 
         if (adjustedButtonHeight != newAdjustedButtonHeight ||
             adjustedCandidateHeight != newAdjustedCandidateHeight ||
@@ -343,12 +334,14 @@ class InputView(
             keyboardLayout.visibility = VISIBLE
 
             currentKeyboardView = when (keyboardType) {
-                PrefKeys.KEYBOARD_TYPE_TABLET -> TabletKeyboardView(context).apply {
+                PrefKeys.KEYBOARD_TYPE_TABLET -> BaseLayoutKeyboardView.Tablet(context).apply {
                     rowHeight = adjustedButtonHeight
                 }
-                PrefKeys.KEYBOARD_TYPE_QWERTY -> QwertyKeyboardView(context).apply {
+
+                PrefKeys.KEYBOARD_TYPE_QWERTY -> BaseLayoutKeyboardView.Qwerty(context).apply {
                     rowHeight = adjustedButtonHeight
                 }
+
                 PrefKeys.KEYBOARD_TYPE_STROKE -> {
                     val baseSize = min(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
                     height = (baseSize * strokeWidthScale).toInt() / 2
@@ -358,12 +351,14 @@ class InputView(
                         }
                     }
                 }
+
                 "emoji" -> {
                     height = adjustedButtonHeight * 5
                     EmojiKeyboardView(context).apply {
                         rowHeight = adjustedCandidateHeight.takeIf { it > 0 } ?: adjustedButtonHeight
                     }
                 }
+
                 else -> {
                     height = adjustedButtonHeight
                     SymbolKeyboardView(context)
@@ -383,7 +378,8 @@ class InputView(
                     lp.height = targetWidth / 2
                     lp.gravity = if ("left" == strokeAlign) Gravity.START else Gravity.END
                 }
-                is TabletKeyboardView -> {
+
+                is BaseLayoutKeyboardView.Tablet -> {
                     val targetWidth = (resources.displayMetrics.widthPixels * tabletWidthScale).toInt()
                     lp.width = if (tabletWidthScale >= 1.0f) LayoutParams.MATCH_PARENT else targetWidth
                     lp.gravity = if ("left" == tabletAlign) Gravity.START else Gravity.END
@@ -469,6 +465,7 @@ class InputView(
                             isShiftLocked = false
                             isShifted = false
                         }
+
                         isShifted -> isShiftLocked = true
                         else -> isShifted = true
                     }
@@ -477,6 +474,7 @@ class InputView(
                     isSymbolLocked = false
                     updateKeys()
                 }
+
                 KeyConfig.CODE_CTRL -> {
                     isControl = !isControl
                     isShifted = isShiftLocked && !isControl
@@ -484,12 +482,14 @@ class InputView(
                     isSymbolLocked = false
                     updateKeys()
                 }
+
                 KeyConfig.CODE_SYM -> {
                     when {
                         isSymbolLocked -> {
                             isSymbolLocked = false
                             isSymbol = false
                         }
+
                         isSymbol -> isSymbolLocked = true
                         else -> isSymbol = true
                     }
@@ -497,6 +497,7 @@ class InputView(
                     isControl = false
                     updateKeys()
                 }
+
                 KeyConfig.CODE_ABC -> {
                     isSymbol = false
                     isSymbolLocked = false
@@ -504,41 +505,50 @@ class InputView(
                     isShifted = isShiftLocked
                     updateKeys()
                 }
+
                 KeyConfig.CODE_TAB -> {
                     if (isControl) inputService?.handleCtrlKey(KeyEvent.KEYCODE_TAB)
                     else inputService?.handleTab(isShifted)
                     resetModifiers()
                 }
+
                 KeyConfig.CODE_ESC -> {
                     inputService?.handleEscape()
                     resetModifiers()
                 }
+
                 KeyConfig.CODE_LEFT -> {
                     inputService?.handleDpad(KeyEvent.KEYCODE_DPAD_LEFT)
                     resetModifiers()
                 }
+
                 KeyConfig.CODE_RIGHT -> {
                     inputService?.handleDpad(KeyEvent.KEYCODE_DPAD_RIGHT)
                     resetModifiers()
                 }
+
                 KeyConfig.CODE_UP -> {
                     inputService?.handleDpad(KeyEvent.KEYCODE_DPAD_UP)
                     resetModifiers()
                 }
+
                 KeyConfig.CODE_DOWN -> {
                     inputService?.handleDpad(KeyEvent.KEYCODE_DPAD_DOWN)
                     resetModifiers()
                 }
+
                 KeyConfig.CODE_BACKSPACE -> {
                     if (isControl) inputService?.handleCtrlKey(KeyEvent.KEYCODE_DEL)
                     else inputService?.handleBackspace()
                     resetModifiers()
                 }
+
                 KeyConfig.CODE_ENTER -> {
                     if (isControl) inputService?.handleCtrlKey(KeyEvent.KEYCODE_ENTER)
                     else inputService?.handleEnter()
                     resetModifiers()
                 }
+
                 KeyConfig.CODE_SPACE -> {
                     if (isControl) inputService?.handleCtrlKey(KeyEvent.KEYCODE_SPACE)
                     else inputService?.processKey(' '.code)
@@ -553,6 +563,7 @@ class InputView(
                     inputService?.commitText(key, 1)
                     resetModifiers()
                 }
+
                 key.length == 1 -> {
                     if (isControl) {
                         val keyCode = getKeyCode(key[0])
@@ -568,6 +579,7 @@ class InputView(
                         resetModifiers()
                     }
                 }
+
                 else -> {
                     inputService?.commitText(key, 1)
                     resetModifiers()

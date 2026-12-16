@@ -173,10 +173,12 @@ class KeyboardCustomizerActivity : AppCompatActivity() {
             finish()
             true
         }
+
         R.id.action_save -> {
             saveLayout()
             true
         }
+
         R.id.action_backup -> {
             val fileName = when (targetPrefKey) {
                 "combined_symbols" -> "skk_symbol_layout.json"
@@ -186,14 +188,17 @@ class KeyboardCustomizerActivity : AppCompatActivity() {
             backupLauncher.launch(fileName)
             true
         }
+
         R.id.action_restore -> {
             restoreLauncher.launch(arrayOf("application/json", "text/plain"))
             true
         }
+
         R.id.action_reset -> {
             resetToDefault()
             true
         }
+
         else -> super.onOptionsItemSelected(item)
     }
 

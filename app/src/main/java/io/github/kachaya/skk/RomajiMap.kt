@@ -55,34 +55,6 @@ internal class RomajiMap {
     }
 
     /**
-     * 子音と 5 つの母音（あいうえお）に対応するかなをまとめて登録します。
-     *
-     * @param consonant 子音（例: "k"）
-     * @param a         "a" に対応するかな（例: "か"）
-     * @param i         "i" に対応するかな（例: "き"）
-     * @param u         "u" に対応するかな（例: "く"）
-     * @param e         "e" に対応するかな（例: "け"）
-     * @param o         "o" に対応するかな（例: "こ"）
-     */
-    fun putGodan(consonant: String, a: String, i: String, u: String, e: String, o: String) {
-        put("${consonant}a", a)
-        put("${consonant}i", i)
-        put("${consonant}u", u)
-        put("${consonant}e", e)
-        put("${consonant}o", o)
-    }
-
-    /**
-     * 子音が重なった場合の促音（っ）の特殊ルールを登録します。
-     * 例: putSokuon("s") は "ss" -> "っ" + "s" を登録します。
-     *
-     * @param consonant 対象となる子音
-     */
-    fun putSokuon(consonant: String) {
-        put(consonant + consonant, "っ", consonant)
-    }
-
-    /**
      * 入力文字列に対して、保持しているテーブルの中から最長前方一致するノードを検索します。
      *
      * @param key 検索対象の文字列

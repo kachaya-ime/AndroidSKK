@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
+import androidx.core.database.sqlite.transaction
 import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
@@ -210,7 +211,7 @@ class Dictionary(context: Context) {
 
         logI(
             "findCandidates: key='$key', searchKey='$searchKey', okurigana=$okurigana, " +
-                "mainOpen=${mainDictDb?.isOpen}, importedOpen=${importedDictDb?.isOpen}, userOpen=${userDictDb?.isOpen}"
+                    "mainOpen=${mainDictDb?.isOpen}, importedOpen=${importedDictDb?.isOpen}, userOpen=${userDictDb?.isOpen}"
         )
 
         // 1. インポート辞書の検索
@@ -245,7 +246,7 @@ class Dictionary(context: Context) {
 
         logI(
             "findCandidates hits: imported=${cands2?.size ?: 0}, " +
-                "main=${cands1?.size ?: 0}, user=${list2?.size ?: 0}"
+                    "main=${cands1?.size ?: 0}, user=${list2?.size ?: 0}"
         )
 
         if (list1.isEmpty() && list2 == null) {
@@ -442,7 +443,6 @@ class Dictionary(context: Context) {
     }
 
 
-
     /**
      * SKK辞書テキスト（SKK-JISYO.L 等）をストリーミング形式でインポート辞書へ保存します。
      *
@@ -573,16 +573,15 @@ class Dictionary(context: Context) {
     fun importUserDictionary(entries: List<String>) {
         val db = userDictDb ?: return
         if (!db.isOpen) return
-        db.beginTransaction()
-        try {
-            for (entry in entries) {
-                val parts = PAT_SPACE.split(entry)
-                if (parts.size != 2) continue
-                putValue(db, parts[0], parts[1])
+        db.transaction {
+            try {
+                for (entry in entries) {
+                    val parts = PAT_SPACE.split(entry)
+                    if (parts.size != 2) continue
+                    putValue(this, parts[0], parts[1])
+                }
+            } finally {
             }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -761,9 +760,9 @@ class Dictionary(context: Context) {
 
         private const val CREATE_ENTRIES_TABLE_SQL =
             "CREATE TABLE IF NOT EXISTS $TABLE_ENTRIES (" +
-                "\"$COL_KEY\" TEXT PRIMARY KEY, " +
-                "\"$COL_VALUE\" TEXT NOT NULL" +
-                ") WITHOUT ROWID"
+                    "\"$COL_KEY\" TEXT PRIMARY KEY, " +
+                    "\"$COL_VALUE\" TEXT NOT NULL" +
+                    ") WITHOUT ROWID"
 
         private const val SQL_SELECT_VALUE =
             "SELECT \"$COL_VALUE\" FROM $TABLE_ENTRIES WHERE \"$COL_KEY\" = ?"
@@ -862,10 +861,10 @@ class Dictionary(context: Context) {
                 if (c == '"') {
                     inQuote = !inQuote
                 } else if (!inQuote) {
-                    when {
-                        c == '(' -> nest++
-                        c == ')' -> if (nest > 0) nest--
-                        c == ';' && nest == 0 -> return i
+                    when (c) {
+                        '(' -> nest++
+                        ')' -> if (nest > 0) nest--
+                        ';' if nest == 0 -> return i
                     }
                 }
             }

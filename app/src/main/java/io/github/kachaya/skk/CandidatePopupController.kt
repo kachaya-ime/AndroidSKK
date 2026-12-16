@@ -16,6 +16,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isEmpty
+import androidx.core.view.isNotEmpty
 import com.google.android.flexbox.FlexboxLayout
 import kotlin.math.abs
 import kotlin.math.max
@@ -32,10 +34,6 @@ class CandidatePopupController(
     /** 候補表示用フローティングポップアップウィンドウ。 */
     var candidatePopup: PopupWindow? = null
         private set
-
-    /** ポップアップが表示中かどうか。 */
-    val isShowing: Boolean
-        get() = candidatePopup?.isShowing == true
 
     /**
      * フローティング候補表示を非表示にします。
@@ -87,7 +85,7 @@ class CandidatePopupController(
         val headerHeight = if (header?.visibility == VISIBLE) header.measuredHeight else 0
 
         val flexbox = contentView.findViewById<FlexboxLayout>(R.id.candidate_flexbox)
-        val rowHeight = if (flexbox != null && flexbox.childCount > 0) {
+        val rowHeight = if (flexbox != null && flexbox.isNotEmpty()) {
             val maxChildHeight = (0 until flexbox.childCount)
                 .maxOfOrNull { flexbox.getChildAt(it).measuredHeight }
                 ?.takeIf { it > 0 }
@@ -205,7 +203,7 @@ class CandidatePopupController(
     fun navigateCandidateFlexbox2D(dRow: Int, dCol: Int) {
         val popup = candidatePopup?.takeIf { it.isShowing } ?: return
         val flexbox = popup.contentView?.findViewById<FlexboxLayout>(R.id.candidate_flexbox)
-        if (flexbox == null || flexbox.childCount == 0) return
+        if (flexbox == null || flexbox.isEmpty()) return
 
         val count = flexbox.childCount
         val inputService = inputServiceProvider()
@@ -342,6 +340,7 @@ class CandidatePopupController(
         when {
             chipTop - padding < scroll.scrollY ->
                 scroll.smoothScrollTo(0, max(0, chipTop - padding))
+
             chipBottom + padding > scroll.scrollY + viewHeight ->
                 scroll.smoothScrollTo(0, chipBottom + padding - viewHeight)
         }

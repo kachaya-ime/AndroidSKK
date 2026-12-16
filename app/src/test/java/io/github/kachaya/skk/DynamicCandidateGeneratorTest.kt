@@ -12,15 +12,15 @@ class DynamicCandidateGeneratorTest {
     @Test
     fun testCapitalizationDetection() {
         assertEquals(
-            Capitalization.LOWER,
+            DynamicCandidateGenerator.Capitalization.LOWER,
             DynamicCandidateGenerator.getCapitalization("hello")
         )
         assertEquals(
-            Capitalization.TITLE,
+            DynamicCandidateGenerator.Capitalization.TITLE,
             DynamicCandidateGenerator.getCapitalization("Hello")
         )
         assertEquals(
-            Capitalization.UPPER,
+            DynamicCandidateGenerator.Capitalization.UPPER,
             DynamicCandidateGenerator.getCapitalization("HELLO")
         )
     }
@@ -29,15 +29,15 @@ class DynamicCandidateGeneratorTest {
     fun testApplyCapitalization() {
         assertEquals(
             "world",
-            DynamicCandidateGenerator.applyCapitalization("world", Capitalization.LOWER)
+            DynamicCandidateGenerator.applyCapitalization("world", DynamicCandidateGenerator.Capitalization.LOWER)
         )
         assertEquals(
             "World",
-            DynamicCandidateGenerator.applyCapitalization("world", Capitalization.TITLE)
+            DynamicCandidateGenerator.applyCapitalization("world", DynamicCandidateGenerator.Capitalization.TITLE)
         )
         assertEquals(
             "WORLD",
-            DynamicCandidateGenerator.applyCapitalization("world", Capitalization.UPPER)
+            DynamicCandidateGenerator.applyCapitalization("world", DynamicCandidateGenerator.Capitalization.UPPER)
         )
     }
 

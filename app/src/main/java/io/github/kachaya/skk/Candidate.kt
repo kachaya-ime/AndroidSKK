@@ -77,16 +77,6 @@ class Candidate {
     }
 
     /**
-     * 動的な（学習不要な）候補としてフラグを設定します。
-     *
-     * @param dynamic 動的候補なら true
-     * @return このインスタンス自身
-     */
-    fun setDynamic(dynamic: Boolean): Candidate = apply {
-        isDynamic = dynamic
-    }
-
-    /**
      * 辞書形式特有のエスケープ（Lisp の (concat ...) や 8進数文字表現）をデコードします。
      *
      * @param text デコード対象の文字列
@@ -244,10 +234,10 @@ class Candidate {
                 if (c == '"') {
                     inQuote = !inQuote
                 } else if (!inQuote) {
-                    when {
-                        c == '(' -> nest++
-                        c == ')' -> if (nest > 0) nest--
-                        c == ';' && nest == 0 -> return i
+                    when (c) {
+                        '(' -> nest++
+                        ')' -> if (nest > 0) nest--
+                        ';' if nest == 0 -> return i
                     }
                 }
             }

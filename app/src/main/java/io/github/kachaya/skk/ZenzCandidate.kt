@@ -29,7 +29,6 @@ class ZenzCandidate(
         }
 
 
-
     /**
      * 新しい変換候補インスタンスを構築します（自動アライメント解析付き）。
      *
@@ -46,8 +45,8 @@ class ZenzCandidate(
         if (this === other) return true
         if (other !is ZenzCandidate) return false
         return reading == other.reading &&
-            surface == other.surface &&
-            alignments == other.alignments
+                surface == other.surface &&
+                alignments == other.alignments
     }
 
     override fun hashCode(): Int {
@@ -99,11 +98,13 @@ class ZenzCandidate(
                             alignments.add(AlignmentPair(origReading, seg))
                             readingIdx += normSeg.length
                         }
+
                         matchPos != -1 && matchPos - readingIdx < 8 -> {
                             val matchedReading = reading.substring(readingIdx, minOf(reading.length, matchPos))
                             alignments.add(AlignmentPair(matchedReading, seg))
                             readingIdx = matchPos + normSeg.length
                         }
+
                         else -> {
                             alignments.add(AlignmentPair(seg, seg))
                         }
@@ -139,9 +140,9 @@ class ZenzCandidate(
             if (str.isNullOrEmpty()) return false
             val codePoint = str.codePointAt(0)
             return Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.HAN ||
-                codePoint in 0x4E00..0x9FFF ||
-                codePoint in 0x3400..0x4DBF ||
-                codePoint == 0x3005 // 々
+                    codePoint in 0x4E00..0x9FFF ||
+                    codePoint in 0x3400..0x4DBF ||
+                    codePoint == 0x3005 // 々
         }
 
         private fun segmentSurface(surface: String?): List<String> {

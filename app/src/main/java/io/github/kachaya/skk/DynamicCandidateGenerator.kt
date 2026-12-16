@@ -10,6 +10,15 @@ import java.util.Locale
 class DynamicCandidateGenerator {
 
     /**
+     * Abbrev モードでの大文字・小文字のスタイルタイプ。
+     */
+    enum class Capitalization {
+        LOWER,
+        TITLE,
+        UPPER
+    }
+
+    /**
      * 動的に生成される候補オブジェクトを作成します。
      *
      * @param text 候補テキスト
@@ -75,10 +84,12 @@ class DynamicCandidateGenerator {
                 val cal = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
                 generateDateCandidates(cal)
             }
+
             "yesterday", "ydate" -> {
                 val cal = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -1) }
                 generateDateCandidates(cal)
             }
+
             "now", "time" -> generateTimeCandidates(now)
             "year" -> buildList {
                 val date = now.time
@@ -90,18 +101,21 @@ class DynamicCandidateGenerator {
                 } catch (_: Exception) {
                 }
             }
+
             "month" -> {
                 val date = now.time
                 listOf("M月", "MM月").map {
                     createDynamicCand(SimpleDateFormat(it, Locale.JAPANESE).format(date))
                 }
             }
+
             "day" -> {
                 val date = now.time
                 listOf("d日", "dd日").map {
                     createDynamicCand(SimpleDateFormat(it, Locale.JAPANESE).format(date))
                 }
             }
+
             else -> emptyList()
         }
     }

@@ -20,10 +20,13 @@ abstract class BaseLayoutKeyboardView : KeyboardView {
 
     /** 通常（小文字）レイアウトの定義。 */
     protected var normalLayout: Array<Array<KeyConfig>>? = null
+
     /** シフト（大文字）レイアウトの定義。 */
     protected var shiftLayout: Array<Array<KeyConfig>>? = null
+
     /** 記号レイアウトの定義。 */
     protected var symbolLayout: Array<Array<KeyConfig>>? = null
+
     /** 現在画面に構築されているレイアウト。 */
     protected var currentLayout: Array<Array<KeyConfig>>? = null
 
@@ -41,23 +44,21 @@ abstract class BaseLayoutKeyboardView : KeyboardView {
 
     /** 現在の Shift 状態。 */
     protected var isShifted: Boolean = false
+
     /** 現在の Shift ロック状態。 */
     protected var isShiftLocked: Boolean = false
+
     /** 現在の Control 状態。 */
     protected var isControl: Boolean = false
+
     /** 現在の 記号レイアウト 状態。 */
     protected var isSymbol: Boolean = false
 
     /** リピート入力用のハンドラ。 */
     protected val repeatHandler = Handler(Looper.getMainLooper())
+
     /** リピート実行タスク。 */
     protected var repeatRunnable: Runnable? = null
-
-    constructor(context: Context, baseKey: String) : super(context) {
-        this.baseKey = baseKey
-        orientation = VERTICAL
-        readPrefs()
-    }
 
     constructor(context: Context, attrs: AttributeSet?, baseKey: String) : super(context, attrs) {
         this.baseKey = baseKey
@@ -96,9 +97,9 @@ abstract class BaseLayoutKeyboardView : KeyboardView {
      */
     override fun updateState(state: KeyboardState) {
         val layoutChanged = isShifted != state.shifted ||
-            isShiftLocked != state.shiftLocked ||
-            isControl != state.control ||
-            isSymbol != state.symbol
+                isShiftLocked != state.shiftLocked ||
+                isControl != state.control ||
+                isSymbol != state.symbol
         isShifted = state.shifted
         isShiftLocked = state.shiftLocked
         isControl = state.control
@@ -223,4 +224,20 @@ abstract class BaseLayoutKeyboardView : KeyboardView {
             }
         }
     }
+
+    /**
+     * QWERTY 配列のソフトウェアキーボードを表示・管理するビューです。
+     */
+    class Qwerty @JvmOverloads constructor(
+        context: Context,
+        attrs: AttributeSet? = null
+    ) : BaseLayoutKeyboardView(context, attrs, "custom_qwerty_layout")
+
+    /**
+     * Tablet 配列のソフトウェアキーボードを表示・管理するビューです。
+     */
+    class Tablet @JvmOverloads constructor(
+        context: Context,
+        attrs: AttributeSet? = null
+    ) : BaseLayoutKeyboardView(context, attrs, "custom_tablet_layout")
 }

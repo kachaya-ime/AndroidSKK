@@ -16,8 +16,6 @@ import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.preference.PreferenceManager
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * 入力メソッド（IME）のメインサービス実装です。
@@ -94,9 +92,9 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
             val key = "floating_candidate_${if (isPhysical) "physical_" else ""}$type"
 
             val defaultVal = isPhysical ||
-                type == PrefKeys.KEYBOARD_TYPE_STROKE ||
-                type == PrefKeys.KEYBOARD_TYPE_SYMBOLS ||
-                type == PrefKeys.KEYBOARD_TYPE_NONE
+                    type == PrefKeys.KEYBOARD_TYPE_STROKE ||
+                    type == PrefKeys.KEYBOARD_TYPE_SYMBOLS ||
+                    type == PrefKeys.KEYBOARD_TYPE_NONE
 
             return sp.getBoolean(key, defaultVal)
         }
@@ -183,6 +181,7 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
                 InputType.TYPE_CLASS_NUMBER,
                 InputType.TYPE_CLASS_DATETIME,
                 InputType.TYPE_CLASS_PHONE -> engine?.toASCIIMode()
+
                 InputType.TYPE_CLASS_TEXT -> {
                     when (attribute.inputType and InputType.TYPE_MASK_VARIATION) {
                         InputType.TYPE_TEXT_VARIATION_PASSWORD,
@@ -191,10 +190,12 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
                         InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
                         InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
                         InputType.TYPE_TEXT_VARIATION_FILTER -> engine?.toASCIIMode()
+
                         InputType.TYPE_TEXT_VARIATION_URI -> applyInitialMode(forceAscii = autoAsciiMode)
                         else -> applyInitialMode(forceAscii = false)
                     }
                 }
+
                 InputType.TYPE_NULL -> Unit
                 else -> applyInitialMode(forceAscii = false)
             }
@@ -220,7 +221,7 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
         if (forceAscii || "english" == startupMode) {
             engine?.toASCIIMode()
         } else {
-            engine?.changeMode(SKKModeFullHiragana, false)
+            engine?.changeMode(SKKMode.FullHiragana, false)
         }
     }
 
@@ -399,9 +400,9 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
         return InputDevice.getDeviceIds().any { id ->
             val device = InputDevice.getDevice(id)
             device != null &&
-                !device.isVirtual &&
-                (device.sources and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD &&
-                device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+                    !device.isVirtual &&
+                    (device.sources and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD &&
+                    device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
         }
     }
 

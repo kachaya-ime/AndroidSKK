@@ -3,6 +3,7 @@
 import android.content.Context
 import android.content.SharedPreferences
 import android.view.KeyEvent
+import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import org.json.JSONObject
 
@@ -38,6 +39,7 @@ object KeyShortcutManager {
         KeyEvent.KEYCODE_X,
         KeyEvent.KEYCODE_Y,
         KeyEvent.KEYCODE_Z -> true
+
         else -> false
     }
 
@@ -71,6 +73,7 @@ object KeyShortcutManager {
         KeyEvent.KEYCODE_B,
         KeyEvent.KEYCODE_P,
         KeyEvent.KEYCODE_N -> true
+
         else -> false
     }
 
@@ -194,7 +197,7 @@ object KeyShortcutManager {
                     json.put(letter.toString(), action.id)
                 }
             }
-            prefs.edit().putString(PREF_KEY, json.toString()).apply()
+            prefs.edit { putString(PREF_KEY, json.toString()) }
         } catch (_: Exception) {
         }
     }
@@ -206,8 +209,8 @@ object KeyShortcutManager {
      */
     fun resetToDefaults(context: Context) {
         PreferenceManager.getDefaultSharedPreferences(context)
-            .edit()
-            .remove(PREF_KEY)
-            .apply()
+            .edit {
+                remove(PREF_KEY)
+            }
     }
 }

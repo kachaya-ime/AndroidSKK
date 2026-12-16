@@ -42,9 +42,11 @@ class ShortcutActivity : AppCompatActivity() {
                 item.isReserved -> {
                     Toast.makeText(this, "${item.title} はシステム予約のため変更できません", Toast.LENGTH_SHORT).show()
                 }
+
                 item.isSkkStandard -> {
                     Toast.makeText(this, "${item.title} は標準予約機能のため変更できません", Toast.LENGTH_SHORT).show()
                 }
+
                 else -> showActionChoiceDialog(item)
             }
         }
@@ -130,6 +132,7 @@ class ShortcutActivity : AppCompatActivity() {
             finish()
             true
         }
+
         R.id.menu_reset_defaults -> {
             AlertDialog.Builder(this)
                 .setTitle("初期値に戻す")
@@ -143,6 +146,7 @@ class ShortcutActivity : AppCompatActivity() {
                 .show()
             true
         }
+
         else -> super.onOptionsItemSelected(item)
     }
 

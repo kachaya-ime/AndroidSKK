@@ -3,6 +3,7 @@
 import android.content.Context
 import android.content.SharedPreferences
 import android.view.KeyEvent
+import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 
 /**
@@ -64,9 +65,9 @@ data class PhysicalKeyBinding(
 
         private const val SUPPORTED_META_MASK =
             KeyEvent.META_FUNCTION_ON or
-                KeyEvent.META_ALT_ON or
-                KeyEvent.META_CTRL_ON or
-                KeyEvent.META_SHIFT_ON
+                    KeyEvent.META_ALT_ON or
+                    KeyEvent.META_CTRL_ON or
+                    KeyEvent.META_SHIFT_ON
 
         /**
          * KeyEvent からサポートされている修飾キー（Fn, Alt, Ctrl, Shift）の状態を抽出し、標準化されたメタフラグを返します。
@@ -152,9 +153,9 @@ data class PhysicalKeyBinding(
          */
         fun save(context: Context, prefKey: String, binding: PhysicalKeyBinding) {
             PreferenceManager.getDefaultSharedPreferences(context)
-                .edit()
-                .putString(prefKey, binding.serialize())
-                .apply()
+                .edit {
+                    putString(prefKey, binding.serialize())
+                }
         }
 
         /**

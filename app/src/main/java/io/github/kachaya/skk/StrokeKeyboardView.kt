@@ -29,31 +29,40 @@ class StrokeKeyboardView @JvmOverloads constructor(
 
     /** アルファベット認識エンジン。 */
     private var alphabetStroke: Stroke
+
     /** 数字認識エンジン。 */
     private var numericStroke: Stroke
+
     /** 記号認識エンジン。 */
     private var punctuationStroke: Stroke
 
     /** 記号（ドットタップ）入力待ちフラグ。 */
     private var punctuationFlag: Boolean = false
+
     /** 現在の一時的 Shift 状態。 */
     private var shiftSingleFlag: Boolean = false
+
     /** 現在の Shift ロック状態。 */
     private var shiftLockFlag: Boolean = false
+
     /** 現在の Control 状態。 */
     private var ctrlSingleFlag: Boolean = false
+
     /** 現在のモードアイコン。 */
     private var modeIconDrawable: Drawable? = null
 
     /** 現在描画中の軌跡 Path オブジェクト。 */
     private val strokePath = Path()
+
     /** 軌跡描画用の Paint オブジェクト。 */
     private val paint: Paint
 
     /** 最後のタッチ座標 X。 */
     private var lastX: Float = 0f
+
     /** 最後のタッチ座標 Y。 */
     private var lastY: Float = 0f
+
     /** タッチの遊び（移動判定しきい値）。 */
     private var touchTolerance: Float = 0f
 
@@ -62,8 +71,10 @@ class StrokeKeyboardView @JvmOverloads constructor(
 
     /** Shift（単発）表示用アイコン。 */
     private val shiftSingleDrawable: Drawable?
+
     /** Shift（ロック）表示用アイコン。 */
     private val shiftLockDrawable: Drawable?
+
     /** Control 表示用アイコン。 */
     private val ctrlSingleDrawable: Drawable?
 

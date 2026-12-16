@@ -102,10 +102,12 @@ class Stroke(private val dictionary: List<StrokeDictionaryEntry>) {
                     scaleX = 1.0f / max(h, 1e-9f)
                     scaleY = scaleX
                 }
+
                 h < w / 3.0f -> {
                     scaleX = 1.0f / max(w, 1e-9f)
                     scaleY = scaleX
                 }
+
                 else -> {
                     scaleX = 1.0f / max(w, 1e-9f)
                     scaleY = 1.0f / max(h, 1e-9f)
@@ -186,12 +188,16 @@ class Stroke(private val dictionary: List<StrokeDictionaryEntry>) {
     companion object {
         /** 方向の量子化分割数。360度をこの数で分割します（現在は16方向、22.5度刻み）。 */
         const val DIRECTION_COUNT = 16
+
         /** デフォルトのサンプリング点数。複雑なジェスチャも十分に表現可能な値です。 */
         const val DEFAULT_SAMPLING_COUNT = 32
+
         /** アルファベット辞書のリスト */
         val ALPHABET_DIC: MutableList<StrokeDictionaryEntry> = mutableListOf()
+
         /** 数字辞書のリスト */
         val NUMERIC_DIC: MutableList<StrokeDictionaryEntry> = mutableListOf()
+
         /** 記号辞書のリスト */
         val PUNCTUATION_DIC: MutableList<StrokeDictionaryEntry> = mutableListOf()
 

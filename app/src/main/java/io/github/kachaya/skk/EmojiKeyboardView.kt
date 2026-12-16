@@ -7,12 +7,9 @@ import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 
 /**
@@ -35,7 +32,7 @@ class EmojiKeyboardView @JvmOverloads constructor(
             }
         }
 
-    private var emojiGroups: Map<String, List<EmojiItem>>
+    private var emojiGroups: Map<String, List<EmojiParser.Item>>
     private var groupKeys: List<String>
     private var currentGroup: String? = null
     private val categoryBarLayout: LinearLayout

@@ -54,8 +54,8 @@ class AssetDictionaryInstaller(
 
         logI(
             "installOrUpdate: expectedHash=$expectedHash, " +
-                "dbExists=${dbFile.exists()} (size=${dbFile.length()}), " +
-                "savedHashExists=${savedHashFile.exists()}"
+                    "dbExists=${dbFile.exists()} (size=${dbFile.length()}), " +
+                    "savedHashExists=${savedHashFile.exists()}"
         )
 
         if (expectedHash != null && dbFile.exists() && savedHashFile.exists()) {

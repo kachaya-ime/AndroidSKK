@@ -9,7 +9,7 @@ import androidx.recyclerview.widget.RecyclerView
 
 class EmojiPagerAdapter(
     private val groupKeysProvider: () -> List<String>,
-    private val emojiGroupsProvider: () -> Map<String, List<EmojiItem>>,
+    private val emojiGroupsProvider: () -> Map<String, List<EmojiParser.Item>>,
     private val onEmojiSelected: (String) -> Unit
 ) : RecyclerView.Adapter<EmojiPagerAdapter.PageViewHolder>() {
 

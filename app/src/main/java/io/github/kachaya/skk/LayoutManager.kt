@@ -12,6 +12,7 @@ import java.io.IOException
  */
 object LayoutManager {
     private const val TAG = "LayoutManager"
+
     /** レイアウトファイルを保存するディレクトリ名。 */
     private const val LAYOUT_DIR = "layouts"
 
@@ -58,13 +59,13 @@ object LayoutManager {
 
     /** パレット用：記号（QWERTYカスタマイズ用。数字を含む標準的なセット） */
     val PALETTE_SYMBOL_KEYS: List<KeyConfig> =
-        "0123456789!\"#\$%&'()*+,-./:;<=>?@[\\]^_`{|}~¥".map { KeyConfig(it.toString()) } +
-            KeyConfig(KeyConfig.CODE_ESC)
+        "0123456789!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~¥".map { KeyConfig(it.toString()) } +
+                KeyConfig(KeyConfig.CODE_ESC)
 
     /** パレット用：記号バー専用（物理キーボードにない記号やESCを補完するための最小限の ASCII セット） */
     val PALETTE_SYMBOL_BAR_KEYS: List<KeyConfig> =
-        "!\"#\$%&'()*+,-./:;<=>?@[\\]^_`{|}~¥".map { KeyConfig(it.toString()) } +
-            KeyConfig(KeyConfig.CODE_ESC)
+        "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~¥".map { KeyConfig(it.toString()) } +
+                KeyConfig(KeyConfig.CODE_ESC)
 
     /**
      * 指定されたキーに対応するレイアウト情報をファイルから読み込みます。

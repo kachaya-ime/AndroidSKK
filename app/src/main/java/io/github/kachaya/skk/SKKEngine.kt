@@ -11,7 +11,6 @@ import android.util.Log
 import android.view.KeyEvent
 import androidx.preference.PreferenceManager
 import java.util.Deque
-import java.util.Locale
 
 /**
  * SKK の入力・変換ロジックを統括する engine クラスです。
@@ -50,7 +49,9 @@ class SKKEngine(
     /** カーソル位置での変換開始時に、変換対象から外れた後続の見出し語文字列。 */
     var remainingHeadword: String?
         get() = headwordBuffer.remainingHeadword
-        set(value) { headwordBuffer.remainingHeadword = value }
+        set(value) {
+            headwordBuffer.remainingHeadword = value
+        }
 
     /** 単語登録セッションのスタック管理。 */
     val registrationManager: RegistrationManager = RegistrationManager()
@@ -59,7 +60,7 @@ class SKKEngine(
      * 単語登録プロセスのコンテキストを保持するスタック。
      * 再帰的な登録（登録中に別の単語を登録する等）に対応するため、[Deque] を使用します。
      */
-    val registrationStack: Deque<RegistrationInfo>
+    val registrationStack: Deque<RegistrationManager.Info>
         get() = registrationManager.stack
 
     /** 候補・補完リスト管理。 */
@@ -76,17 +77,23 @@ class SKKEngine(
     /** 候補リスト内で現在選択されている項目のインデックス。 */
     var currentCandidateIndex: Int
         get() = candidateManager.currentCandidateIndex
-        set(value) { candidateManager.currentCandidateIndex = value }
+        set(value) {
+            candidateManager.currentCandidateIndex = value
+        }
 
     /** 現在提示されている補完のリスト。 */
     var suggestionList: List<String>
         get() = candidateManager.suggestionList
-        set(value) { candidateManager.suggestionList = value }
+        set(value) {
+            candidateManager.suggestionList = value
+        }
 
     /** 補完リスト内で現在選択されている項目のインデックス。 */
     var currentSuggestionIndex: Int
         get() = candidateManager.currentSuggestionIndex
-        set(value) { candidateManager.currentSuggestionIndex = value }
+        set(value) {
+            candidateManager.currentSuggestionIndex = value
+        }
 
     /** 動的候補生成器（日付、時刻、大文字小文字など）。 */
     val dynamicCandidateGenerator: DynamicCandidateGenerator = DynamicCandidateGenerator()
@@ -112,11 +119,11 @@ class SKKEngine(
     private val fullWidthSeparatorMap: MutableMap<String, String> = mutableMapOf()
 
     /** 現在の入力モード。初期値は全角ひらがな。 */
-    var mode: SKKMode = SKKModeFullHiragana
+    var mode: SKKMode = SKKMode.FullHiragana
         private set
 
     /** 現在の入力状態。初期値は確定（Direct）モード。 */
-    var state: SKKState = SKKStateDirect
+    var state: SKKState = SKKState.Direct
         private set
 
     /** 現在入力中の送り仮名。確定したかなのみが格納されます。 */
@@ -447,7 +454,7 @@ class SKKEngine(
      * @param isUpper シフトキーが押されていたかどうか
      */
     fun commitRomajiText(text: String?, initial: Char, isUpper: Boolean) {
-        if (mode == SKKModeHalfLatin || mode == SKKModeFullLatin) {
+        if (mode == SKKMode.HalfLatin || mode == SKKMode.FullLatin) {
             val committedText = text?.let { fullWidthSeparatorMap[it] ?: it }.orEmpty()
             state.processText(this, committedText, initial, isUpper)
             return
@@ -480,9 +487,9 @@ class SKKEngine(
         converter.flush()
         state.finish(this)
         // 状態を強制的に確定モードへ戻し、バッファをリセットする
-        changeState(SKKStateDirect)
-        if (mode != SKKModeFullHiragana) {
-            changeMode(SKKModeFullHiragana, false)
+        changeState(SKKState.Direct)
+        if (mode != SKKMode.FullHiragana) {
+            changeMode(SKKMode.FullHiragana, false)
         }
         updateComposingText()
     }
@@ -570,7 +577,7 @@ class SKKEngine(
      */
     fun toASCIIMode() {
         converter.flush()
-        changeMode(SKKModeHalfLatin, true)
+        changeMode(SKKMode.HalfLatin, true)
         updateComposingText()
     }
 
@@ -587,13 +594,13 @@ class SKKEngine(
      * 英語モード（半角英数）と日本語モード（ひらがな）を交互に切り替えます。
      */
     fun toggleEnglishJapanese() {
-        if (mode == SKKModeHalfLatin || mode == SKKModeFullLatin) {
+        if (mode == SKKMode.HalfLatin || mode == SKKMode.FullLatin) {
             handleKanaKey()
         } else {
             converter.flush()
             state.finish(this)
-            changeState(SKKStateDirect)
-            changeMode(SKKModeHalfLatin, true)
+            changeState(SKKState.Direct)
+            changeMode(SKKMode.HalfLatin, true)
             updateComposingText()
         }
     }
@@ -737,7 +744,7 @@ class SKKEngine(
     fun resetOnStartInput() {
         reset()
         if (state.isTransient) {
-            changeState(SKKStateDirect)
+            changeState(SKKState.Direct)
         }
         service?.requestUIUpdate()
         updateComposingText()
@@ -778,7 +785,7 @@ class SKKEngine(
 
         if (nextIndex > listSize - 1) {
             if (enableLearning && registerOnLastCandidate) {
-                registerStart(state == SKKStateAbbrevConversion)
+                registerStart(state == SKKState.AbbrevConversion)
             } else {
                 currentCandidateIndex = 0
                 service?.requestChooseCandidate(currentCandidateIndex)
@@ -793,7 +800,7 @@ class SKKEngine(
                 okuriConsonant = null
             }
             changeState(
-                if (state == SKKStateHeadwordConversion) SKKStateHeadword else SKKStateAbbrev
+                if (state == SKKState.HeadwordConversion) SKKState.Headword else SKKState.Abbrev
             )
             updateSuggestions()
             updateComposingText()
@@ -817,7 +824,7 @@ class SKKEngine(
         if (state.isConverting) {
             pickCandidate(index)
             updateComposingText()
-        } else if (state == SKKStateAbbrev || state == SKKStateHeadword) {
+        } else if (state == SKKState.Abbrev || state == SKKState.Headword) {
             pickSuggestion(index)
             updateComposingText()
         }
@@ -911,7 +918,7 @@ class SKKEngine(
      *
      * @return RegistrationInfo インスタンス、または null
      */
-    fun peekRegistrationInfo(): RegistrationInfo? = registrationStack.peekFirst()
+    fun peekRegistrationInfo(): RegistrationManager.Info? = registrationStack.peekFirst()
 
     /**
      * エディタ上の未確定文字列（Composing Text）の表示を構築・更新します。
@@ -959,7 +966,7 @@ class SKKEngine(
                 ct.setSpan(BackgroundColorSpan(colorComposing), remStart, ct.length, Spanned.SPAN_COMPOSING)
             }
         } else if (state.isTransient) {
-            if (state == SKKStateHeadword) {
+            if (state == SKKState.Headword) {
                 val headwordStr = convertText(headword).toString()
                 val cursor = headwordCursor.coerceIn(0, headwordStr.length)
 
@@ -1032,7 +1039,7 @@ class SKKEngine(
         } else {
             rawList.distinctBy { getCandidateDisplayKey(it) }.toMutableList()
         }
-        changeState(SKKStateHeadwordConversion)
+        changeState(SKKState.HeadwordConversion)
         candidateManager.setCandidates(list, 0)
         updateCandidates()
         return true
@@ -1068,7 +1075,7 @@ class SKKEngine(
                 }
                 commitTextSKK(mode.convertText(text), 1)
                 reset()
-                changeState(SKKStateDirect)
+                changeState(SKKState.Direct)
             }
         }
     }
@@ -1085,7 +1092,7 @@ class SKKEngine(
                 // Abbrev の場合もそのまま確定
                 commitTextSKK(mode.convertText(headword), 1)
                 reset()
-                changeState(SKKStateDirect)
+                changeState(SKKState.Direct)
             }
         }
     }
@@ -1136,15 +1143,15 @@ class SKKEngine(
         }
 
         if (abbrev) {
-            changeState(SKKStateAbbrevConversion)
+            changeState(SKKState.AbbrevConversion)
             val cap = getCapitalization(query)
-            if (cap != Capitalization.LOWER) {
+            if (cap != DynamicCandidateGenerator.Capitalization.LOWER) {
                 merged.forEach { c ->
                     c.candidate = applyCapitalization(c.candidate, cap) ?: c.candidate
                 }
             }
         } else {
-            changeState(SKKStateHeadwordConversion)
+            changeState(SKKState.HeadwordConversion)
         }
         candidateManager.setCandidates(merged, if (lastCandidate) merged.size - 1 else 0)
         updateCandidates()
@@ -1175,7 +1182,7 @@ class SKKEngine(
             updateCandidates()
 
             changeState(
-                if (info.abbrev) SKKStateAbbrevConversion else SKKStateHeadwordConversion
+                if (info.abbrev) SKKState.AbbrevConversion else SKKState.HeadwordConversion
             )
             return true
         }
@@ -1214,7 +1221,7 @@ class SKKEngine(
             okurigana = null
             okuriConsonant = null
 
-            changeState(SKKStatePostConversion)
+            changeState(SKKState.PostConversion)
             candidateManager.clearCandidates()
             updateCandidates()
 
@@ -1235,11 +1242,11 @@ class SKKEngine(
 
             val success = conversionStartInternal(abbrev = false, lastCandidate = false)
             if (success) {
-                changeState(SKKStatePostConversion)
+                changeState(SKKState.PostConversion)
             } else {
                 restorePostConversion()
                 reset()
-                changeState(SKKStateDirect)
+                changeState(SKKState.Direct)
             }
 
             updateComposingText()
@@ -1275,7 +1282,7 @@ class SKKEngine(
             okurigana = null
             okuriConsonant = null
 
-            changeState(SKKStatePostConversion)
+            changeState(SKKState.PostConversion)
             candidateManager.clearCandidates()
             updateCandidates()
 
@@ -1296,11 +1303,11 @@ class SKKEngine(
 
             val success = conversionStartInternal(abbrev = false, lastCandidate = false)
             if (success) {
-                changeState(SKKStatePostConversion)
+                changeState(SKKState.PostConversion)
             } else {
                 restorePostConversion()
                 reset()
-                changeState(SKKStateDirect)
+                changeState(SKKState.Direct)
             }
 
             updateComposingText()
@@ -1370,14 +1377,17 @@ class SKKEngine(
                 val items = getAllCandidateItems(_candidateList)
                 currentService.showCandidateFlexboxPopup(null, items, currentCandidateIndex)
             }
+
             suggestionList.isNotEmpty() -> {
                 val items = getAllSuggestionItems(suggestionList)
                 currentService.showCandidateFlexboxPopup(null, items, currentSuggestionIndex)
             }
+
             registrationStack.peekFirst() != null -> {
                 // 単語登録セッション中
                 currentService.hideRegistrationPopup()
             }
+
             else -> {
                 // 通常時
                 currentService.hideFloatingCandidates()
@@ -1443,7 +1453,7 @@ class SKKEngine(
         if (key == null) return false
 
         val list = getDynamicCandidates(key).toMutableList()
-        val isAbbrev = state == SKKStateAbbrev || state == SKKStateAbbrevConversion
+        val isAbbrev = state == SKKState.Abbrev || state == SKKState.AbbrevConversion
 
         if (isAbbrev && key.isNotEmpty()) {
             val cap = DynamicCandidateGenerator.getCapitalization(key)
@@ -1456,15 +1466,15 @@ class SKKEngine(
         if (list.isEmpty()) return false
 
         if (isAbbrev) {
-            changeState(SKKStateAbbrevConversion)
+            changeState(SKKState.AbbrevConversion)
             val cap = DynamicCandidateGenerator.getCapitalization(key)
-            if (cap != Capitalization.LOWER) {
+            if (cap != DynamicCandidateGenerator.Capitalization.LOWER) {
                 list.forEach { c ->
                     c.candidate = DynamicCandidateGenerator.applyCapitalization(c.candidate, cap) ?: c.candidate
                 }
             }
         } else {
-            changeState(SKKStateHeadwordConversion)
+            changeState(SKKState.HeadwordConversion)
         }
         candidateManager.setCandidates(list, 0)
         updateCandidates()
@@ -1499,7 +1509,7 @@ class SKKEngine(
             }
         }
 
-        val regInfo = RegistrationInfo(
+        val regInfo = RegistrationManager.Info(
             key = headword.toString(),
             okurigana = currentOkurigana,
             okuriConsonant = okuriConsonant,
@@ -1508,7 +1518,7 @@ class SKKEngine(
             mode = mode
         )
         registrationManager.push(regInfo)
-        changeState(SKKStateDirect)
+        changeState(SKKState.Direct)
     }
 
     /**
@@ -1533,7 +1543,7 @@ class SKKEngine(
             okurigana = null
             okuriConsonant = null
         }
-        changeState(if (regInfo.abbrev) SKKStateAbbrev else SKKStateHeadword)
+        changeState(if (regInfo.abbrev) SKKState.Abbrev else SKKState.Headword)
         updateSuggestions()
     }
 
@@ -1600,9 +1610,9 @@ class SKKEngine(
             okurigana = null
             okuriConsonant = null
             resetHeadwordCursor()
-            changeState(SKKStateHeadword)
+            changeState(SKKState.Headword)
         } else {
-            changeState(SKKStateDirect)
+            changeState(SKKState.Direct)
         }
     }
 
@@ -1616,7 +1626,7 @@ class SKKEngine(
         if (index !in _candidateList.indices) {
             if (_candidateList.isEmpty()) {
                 reset()
-                changeState(SKKStateDirect)
+                changeState(SKKState.Direct)
             }
             return
         }
@@ -1638,14 +1648,14 @@ class SKKEngine(
         }
 
         if (registrationStack.isEmpty()) {
-            reconversionHelper.lastConversion = ConversionInfo(
+            reconversionHelper.lastConversion = ReconversionHelper.Info(
                 candidate = finalCandidate.toString(),
                 list = _candidateList,
                 index = index,
                 headword = headword.toString(),
                 okurigana = okurigana,
                 okuriConsonant = okuriConsonant,
-                abbrev = state == SKKStateAbbrevConversion,
+                abbrev = state == SKKState.AbbrevConversion,
                 mode = mode
             )
         }
@@ -1658,9 +1668,9 @@ class SKKEngine(
             okurigana = null
             okuriConsonant = null
             resetHeadwordCursor()
-            changeState(SKKStateHeadword)
+            changeState(SKKState.Headword)
         } else {
-            changeState(SKKStateDirect)
+            changeState(SKKState.Direct)
         }
     }
 
@@ -1691,7 +1701,7 @@ class SKKEngine(
                 okuriConsonant = null
             }
             changeState(
-                if (state == SKKStateHeadwordConversion) SKKStateHeadword else SKKStateAbbrev
+                if (state == SKKState.HeadwordConversion) SKKState.Headword else SKKState.Abbrev
             )
             updateSuggestions()
         } else {
@@ -1721,9 +1731,9 @@ class SKKEngine(
 
         headword.setLength(0)
         headword.append(s)
-        if (state == SKKStateAbbrev) {
+        if (state == SKKState.Abbrev) {
             abbrevConversionStart()
-        } else if (state == SKKStateHeadword) {
+        } else if (state == SKKState.Headword) {
             val lastIndex = s.length - 1
             val lastCode = s.codePointAt(lastIndex)
             if (RomajiConverter.isAlphabet(lastCode)) {
@@ -1777,7 +1787,7 @@ class SKKEngine(
     fun changeMode(mode: SKKMode, finish: Boolean) {
         if (finish) {
             state.finish(this)
-            changeState(SKKStateDirect)
+            changeState(SKKState.Direct)
         }
         this.mode = mode
         updateUI()
@@ -1793,7 +1803,7 @@ class SKKEngine(
         if (finish) {
             this.state.finish(this)
         }
-        if (state == SKKStateDirect && this.state != SKKStateDirect) {
+        if (state == SKKState.Direct && this.state != SKKState.Direct) {
             restorePostConversion()
         }
         this.state.onExitState(this)
@@ -1821,9 +1831,9 @@ class SKKEngine(
          * 見出し語（Headword）の大文字・小文字スタイルを判定します。
          *
          * @param headword 入力された見出し語
-         * @return [Capitalization] の値
+         * @return [DynamicCandidateGenerator.Capitalization] の値
          */
-        fun getCapitalization(headword: String?): Capitalization =
+        fun getCapitalization(headword: String?): DynamicCandidateGenerator.Capitalization =
             DynamicCandidateGenerator.getCapitalization(headword)
 
         /**
@@ -1833,7 +1843,7 @@ class SKKEngine(
          * @param cap  大文字スタイル
          * @return 変換後の文字列
          */
-        fun applyCapitalization(text: String?, cap: Capitalization): String? =
+        fun applyCapitalization(text: String?, cap: DynamicCandidateGenerator.Capitalization): String? =
             DynamicCandidateGenerator.applyCapitalization(text, cap)
     }
 }

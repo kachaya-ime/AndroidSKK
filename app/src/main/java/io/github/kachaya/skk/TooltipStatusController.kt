@@ -60,7 +60,7 @@ class TooltipStatusController(
         val flags = cursorAnchorInfo.insertionMarkerFlags
         val wasInvisible = isCursorInvisible
         isCursorInvisible = (flags and CursorAnchorInfo.FLAG_HAS_INVISIBLE_REGION) != 0 &&
-            (flags and CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION) == 0
+                (flags and CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION) == 0
 
         var horizontal = cursorAnchorInfo.insertionMarkerHorizontal
         var top = cursorAnchorInfo.insertionMarkerTop
