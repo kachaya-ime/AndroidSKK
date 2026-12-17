@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kb_pref_category_general">一般設定</string>
+    <string name="kb_pref_theme_title">キーボードのテーマ</string>
+    <string name="kb_pref_haptic_title">キー操作時のバイブレーション</string>
+    <string name="kb_pref_haptic_summary">画面キーボードタップ時に触覚フィードバックをおこないます</string>
+    <string name="kb_pref_candidate_font_size_title">候補のフォントサイズ</string>
+
+    <string name="kb_pref_height_title">キーボードの高さ</string>
+    <string name="kb_pref_align_title">キーボードの寄せ方向</string>
+    <string name="kb_pref_width_scale_title">キーボードの幅</string>
+
+    <string name="kb_pref_floating_candidate_title">フローティング表示</string>
+    <string name="kb_pref_floating_candidate_summary">変換候補をフローティングポップアップで表示します</string>
+    <string name="kb_pref_floating_candidate_physical_title">物理キーボード接続時のフローティング表示</string>
+    <string name="kb_pref_floating_candidate_physical_summary">物理キーボード接続時に変換候補をフローティングポップアップで表示します</string>
+    <string name="kb_pref_show_annotation_title">候補の注釈（アノテーション）を表示</string>
+    <string name="kb_pref_show_annotation_summary">候補に付随する説明文・注釈情報を表示します</string>
+
+    <string name="kb_customizer_qwerty_title">QWERTYキー配列のカスタマイズ</string>
+    <string name="kb_customizer_qwerty_summary">QWERTYキーボードのキー配列をカスタマイズします</string>
+    <string name="kb_customizer_tablet_title">Tabletキー配列のカスタマイズ</string>
+    <string name="kb_customizer_tablet_summary">Tabletキーボードのキー配列をカスタマイズします</string>
+    <string name="kb_customizer_symbols_title">記号バーの配列カスタマイズ</string>
+    <string name="kb_customizer_symbols_summary">記号バーのキー配列をカスタマイズします</string>
+</resources>

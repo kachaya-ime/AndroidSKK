@@ -46,7 +46,7 @@
             </intent-filter>
         </activity>
         <activity
-            android:name=".KeyboardCustomizerActivity"
+            android:name="io.github.kachaya.keyboard.KeyboardCustomizerActivity"
             android:exported="false"
             android:label="キー配列のカスタマイズ">
         </activity>

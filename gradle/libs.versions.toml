@@ -27,4 +27,5 @@ viewpager2 = { group = "androidx.viewpager2", name = "viewpager2", version.ref =
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
 

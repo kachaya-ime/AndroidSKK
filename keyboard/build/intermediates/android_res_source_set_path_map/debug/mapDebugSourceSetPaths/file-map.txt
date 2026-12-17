@@ -1,0 +1,9 @@
+io.github.kachaya.keyboard-pngs-0 D:\AndroidSKKdev\keyboard\build\generated\res\pngs\debug
+io.github.kachaya.keyboard-updated_navigation_xml-1 D:\AndroidSKKdev\keyboard\build\generated\updated_navigation_xml\debug
+io.github.kachaya.keyboard-mergeDebugResources-2 D:\AndroidSKKdev\keyboard\build\intermediates\incremental\debug\mergeDebugResources\merged.dir
+io.github.kachaya.keyboard-mergeDebugResources-3 D:\AndroidSKKdev\keyboard\build\intermediates\incremental\debug\mergeDebugResources\stripped.dir
+io.github.kachaya.keyboard-debug-4 D:\AndroidSKKdev\keyboard\build\intermediates\merged_res\debug\mergeDebugResources
+io.github.kachaya.keyboard-debug-5 D:\AndroidSKKdev\keyboard\build\intermediates\packaged_res\debug\packageDebugResources
+io.github.kachaya.keyboard-debug-6 D:\AndroidSKKdev\keyboard\src\debug\res
+io.github.kachaya.keyboard-main-7 D:\AndroidSKKdev\keyboard\src\main\res
+gradleHome-0 C:\Users\kats\.gradle

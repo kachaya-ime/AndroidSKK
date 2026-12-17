@@ -4,6 +4,7 @@
         <item>記号バー</item>
         <item>QWERTY</item>
         <item>Tablet</item>
+        <item>ニコタッチ (12キー)</item>
         <item>ストローク</item>
         <item>なし</item>
     </string-array>
@@ -11,6 +12,7 @@
         <item>symbols</item>
         <item>qwerty</item>
         <item>tablet</item>
+        <item>niko</item>
         <item>stroke</item>
         <item>none</item>
     </string-array>

@@ -11,6 +11,9 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.DrawableCompat
+import io.github.kachaya.keyboard.KeyConfig
+import io.github.kachaya.keyboard.KeyboardState
+import io.github.kachaya.keyboard.KeyboardView
 import kotlin.math.hypot
 
 /**

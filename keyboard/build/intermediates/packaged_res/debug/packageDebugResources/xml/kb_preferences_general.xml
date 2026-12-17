@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory
+        android:title="@string/kb_pref_category_general"
+        app:iconSpaceReserved="false">
+
+        <ListPreference
+            android:defaultValue="auto"
+            android:entries="@array/kb_themes"
+            android:entryValues="@array/kb_theme_values"
+            android:key="keyboard_theme"
+            android:title="@string/kb_pref_theme_title"
+            app:useSimpleSummaryProvider="true" />
+
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="haptic_feedback"
+            android:summary="@string/kb_pref_haptic_summary"
+            android:title="@string/kb_pref_haptic_title" />
+
+        <ListPreference
+            android:defaultValue="24"
+            android:entries="@array/kb_candidate_font_sizes"
+            android:entryValues="@array/kb_candidate_font_size_values"
+            android:key="candidate_font_size"
+            android:title="@string/kb_pref_candidate_font_size_title"
+            app:useSimpleSummaryProvider="true" />
+
+    </PreferenceCategory>
+
+</PreferenceScreen>

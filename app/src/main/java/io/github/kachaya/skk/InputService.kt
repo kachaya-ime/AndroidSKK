@@ -16,6 +16,8 @@ import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.preference.PreferenceManager
+import io.github.kachaya.keyboard.InputEvent
+import io.github.kachaya.keyboard.KeyAction
 
 /**
  * 入力メソッド（IME）のメインサービス実装です。
@@ -167,8 +169,7 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
         ) ?: logW("InputConnection is null")
 
         if (sandS) {
-            hardwareKeyDispatcher.spacePressed = false
-            hardwareKeyDispatcher.sandSUsed = false
+            hardwareKeyDispatcher.reset()
         }
 
         isInputTypeNull = (attribute.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_NULL
@@ -388,6 +389,20 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
         hardwareKeyDispatcher.handleDpad(keyCode)
     }
 
+    /**
+     * 統一入力イベント（[InputEvent]）をディスパッチします。
+     */
+    internal fun dispatchInputEvent(event: InputEvent) {
+        hardwareKeyDispatcher.dispatchEvent(event)
+    }
+
+    /**
+     * 抽象キーアクション（[KeyAction]）を実行します。
+     */
+    internal fun executeKeyAction(action: KeyAction) {
+        hardwareKeyDispatcher.executeAction(action)
+    }
+
     fun hasHardwareKeyboardConnected(): Boolean {
         val config = resources.configuration
         if (config.keyboard != Configuration.KEYBOARD_NOKEYS &&
@@ -556,19 +571,6 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
             PreferenceManager.setDefaultValues(context, R.xml.preferences_screen_keyboard, false)
         }
 
-        fun getThemedContext(context: Context): Context {
-            val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-            val themeMode = prefs.getString(PrefKeys.KEYBOARD_THEME, "auto")
-            if ("auto" == themeMode) return context
-
-            val config = Configuration(context.resources.configuration).apply {
-                uiMode = when (themeMode) {
-                    "dark" -> (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
-                    "light" -> (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
-                    else -> uiMode
-                }
-            }
-            return context.createConfigurationContext(config)
-        }
+        fun getThemedContext(context: Context): Context = io.github.kachaya.keyboard.KeyboardThemeManager.getThemedContext(context)
     }
 }

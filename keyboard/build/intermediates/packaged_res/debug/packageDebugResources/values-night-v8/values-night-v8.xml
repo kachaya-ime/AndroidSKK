@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <color name="kb_candidate_bg">#292A2D</color>
+    <color name="kb_candidate_selected_bg">#808080</color>
+    <color name="kb_candidate_selected_text">#FFFFFF</color>
+    <color name="kb_candidate_stroke_border">#808080</color>
+    <color name="kb_candidate_text">#E8EAED</color>
+    <color name="kb_function_bg_tint">#202932</color>
+    <color name="kb_neutral_variant_10">#191C1E</color>
+    <color name="kb_neutral_variant_20">#2E3133</color>
+    <color name="kb_neutral_variant_30">#44474E</color>
+    <color name="kb_neutral_variant_40">#5B5F66</color>
+    <color name="kb_neutral_variant_70">#A8ABB3</color>
+    <color name="kb_neutral_variant_90">#E1E2E9</color>
+</resources>

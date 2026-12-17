@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="kb_themes">
+        <item>システム設定に従う</item>
+        <item>ダーク</item>
+        <item>ライト</item>
+    </string-array>
+    <string-array name="kb_theme_values">
+        <item>auto</item>
+        <item>dark</item>
+        <item>light</item>
+    </string-array>
+
+    <string-array name="kb_candidate_font_sizes">
+        <item>12sp (小さめ)</item>
+        <item>16sp (やや小さめ)</item>
+        <item>20sp (標準)</item>
+        <item>24sp (やや大きめ)</item>
+        <item>28sp (大きめ)</item>
+        <item>32sp (特大)</item>
+    </string-array>
+    <string-array name="kb_candidate_font_size_values">
+        <item>12</item>
+        <item>16</item>
+        <item>20</item>
+        <item>24</item>
+        <item>28</item>
+        <item>32</item>
+    </string-array>
+
+    <string-array name="kb_heights">
+        <item>極小 (80%)</item>
+        <item>小さめ (90%)</item>
+        <item>標準 (100%)</item>
+        <item>大きめ (110%)</item>
+        <item>極大 (120%)</item>
+    </string-array>
+    <string-array name="kb_height_values">
+        <item>0.8</item>
+        <item>0.9</item>
+        <item>1.0</item>
+        <item>1.1</item>
+        <item>1.2</item>
+    </string-array>
+
+    <string-array name="kb_aligns">
+        <item>左寄せ</item>
+        <item>右寄せ</item>
+    </string-array>
+    <string-array name="kb_align_values">
+        <item>left</item>
+        <item>right</item>
+    </string-array>
+
+    <string-array name="kb_widths">
+        <item>100% (標準)</item>
+        <item>90%</item>
+        <item>80%</item>
+        <item>70%</item>
+        <item>60%</item>
+        <item>50%</item>
+    </string-array>
+    <string-array name="kb_width_values">
+        <item>1.0</item>
+        <item>0.9</item>
+        <item>0.8</item>
+        <item>0.7</item>
+        <item>0.6</item>
+        <item>0.5</item>
+    </string-array>
+</resources>

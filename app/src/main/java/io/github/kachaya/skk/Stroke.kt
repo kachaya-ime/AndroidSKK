@@ -4,6 +4,7 @@ import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.PointF
 import androidx.core.graphics.PathParser
+import io.github.kachaya.keyboard.KeyConfig
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot

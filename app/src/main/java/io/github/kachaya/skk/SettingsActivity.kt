@@ -13,12 +13,16 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
 import androidx.preference.EditTextPreference
+import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
 import org.json.JSONArray
 import org.json.JSONObject
+import io.github.kachaya.keyboard.KeyConfig
+import io.github.kachaya.keyboard.KeyboardLayoutManager
+import io.github.kachaya.keyboard.KeyboardLayoutPreferenceHelper
 import java.nio.charset.StandardCharsets
 import java.util.TreeMap
 
@@ -125,7 +129,7 @@ class SettingsActivity : AppCompatActivity(),
                     .setPositiveButton("初期化") { _, _ ->
                         val ctx = requireContext()
                         PreferenceManager.getDefaultSharedPreferences(ctx).edit { clear() }
-                        LayoutManager.clearLayouts(ctx)
+                        KeyboardLayoutManager.clearLayouts(ctx)
                         InputService.setupDefaultPreferences(ctx)
                         Toast.makeText(ctx, "設定を初期化しました", Toast.LENGTH_SHORT).show()
                         activity?.recreate()
@@ -269,6 +273,14 @@ class SettingsActivity : AppCompatActivity(),
     class KeyboardSettingsFragment : PreferenceFragmentCompat() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             setPreferencesFromResource(R.xml.preferences_screen_keyboard, rootKey)
+
+            findPreference<ListPreference>(PrefKeys.KEYBOARD_TYPE)?.let { pref ->
+                KeyboardLayoutPreferenceHelper.setupPreference(
+                    preference = pref,
+                    availableProviders = KeyboardLayoutRegistry.userSelectableProviders,
+                    defaultLayoutId = PrefKeys.KEYBOARD_TYPE_QWERTY
+                )
+            }
         }
     }
 
@@ -322,9 +334,9 @@ class SettingsActivity : AppCompatActivity(),
                     }
                 }
 
-                LayoutManager.getManagedKeys().forEach { key ->
-                    LayoutManager.loadLayout(this, key, null)?.let { layoutStr ->
-                        sortedMap[key] = KeyConfig.layoutFromAnyString(layoutStr)
+                KeyboardLayoutManager.getManagedKeys().forEach { key ->
+                    KeyboardLayoutManager.loadLayout(this, key, null)?.let { layoutStr ->
+                        sortedMap[key] = layoutStr
                     }
                 }
 
@@ -338,7 +350,16 @@ class SettingsActivity : AppCompatActivity(),
                                 append(KeyConfig.layoutToJsonString(value as Array<Array<KeyConfig>>))
                             }
 
-                            is String -> append(JSONObject.quote(value))
+                            is String -> {
+                                val trimmed = value.trim()
+                                if ((trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+                                    (trimmed.startsWith("[") && trimmed.endsWith("]"))
+                                ) {
+                                    append(trimmed)
+                                } else {
+                                    append(JSONObject.quote(value))
+                                }
+                            }
                             else -> append(value)
                         }
                         if (index < sortedMap.size - 1) append(',')
@@ -370,7 +391,8 @@ class SettingsActivity : AppCompatActivity(),
 
             json.keys().forEach { key ->
                 when (val value = json.get(key)) {
-                    is JSONArray -> LayoutManager.saveLayout(this, key, value.toString())
+                    is JSONArray -> KeyboardLayoutManager.saveLayout(this, key, value.toString())
+                    is JSONObject -> KeyboardLayoutManager.saveLayout(this, key, value.toString())
                     is Boolean -> editor.putBoolean(key, value)
                     is Int -> editor.putInt(key, value)
                     is Long -> editor.putLong(key, value)
@@ -378,7 +400,7 @@ class SettingsActivity : AppCompatActivity(),
                     is String -> editor.putString(key, value)
                 }
             }
-            editor.putLong(LayoutManager.PREF_LAYOUT_UPDATED, System.currentTimeMillis())
+            editor.putLong(KeyboardLayoutManager.PREF_LAYOUT_UPDATED, System.currentTimeMillis())
             editor.apply()
             Toast.makeText(this, "設定を復元しました", Toast.LENGTH_SHORT).show()
             recreate()

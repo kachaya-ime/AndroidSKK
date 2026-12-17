@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark Theme Neutral Variant Palette Overrides -->
+    <color name="kb_neutral_variant_10">#191C1E</color> <!-- キーボード背景 -->
+    <color name="kb_neutral_variant_20">#2E3133</color> <!-- 文字ボタン背景 -->
+    <color name="kb_neutral_variant_30">#44474E</color> <!-- 選択状態 -->
+    <color name="kb_neutral_variant_40">#5B5F66</color> <!-- 押下状態 -->
+    <color name="kb_neutral_variant_70">#A8ABB3</color>
+    <color name="kb_neutral_variant_90">#E1E2E9</color> <!-- 文字色 -->
+
+    <!-- Functional Accent Palette -->
+    <color name="kb_function_bg_tint">#202932</color>
+
+    <!-- 候補バー・候補ボタン・オーバーレイ用カラー (Dark) -->
+    <color name="kb_candidate_bg">#292A2D</color>
+    <color name="kb_candidate_text">#E8EAED</color>
+    <color name="kb_candidate_selected_bg">#808080</color>
+    <color name="kb_candidate_selected_text">#FFFFFF</color>
+    <color name="kb_candidate_stroke_border">#808080</color>
+</resources>

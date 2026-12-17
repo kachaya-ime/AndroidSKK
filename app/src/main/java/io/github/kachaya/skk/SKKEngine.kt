@@ -375,6 +375,17 @@ class SKKEngine(
         if (action == null || action == ShortcutAction.NONE) {
             return false
         }
+        return processShortcutAction(action)
+    }
+
+    /**
+     * ショートカットアクション（[ShortcutAction]）を直接実行します。
+     *
+     * @param action 実行するアクション
+     * @return イベントを消費した場合は true
+     */
+    fun processShortcutAction(action: ShortcutAction): Boolean {
+        if (action == ShortcutAction.NONE) return false
         if (state.processShortcutAction(this, action) || mode.processShortcutAction(this, action)) {
             updateComposingText()
             return true

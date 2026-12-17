@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <ListPreference
+        android:defaultValue="1.0"
+        android:entries="@array/kb_heights"
+        android:entryValues="@array/kb_height_values"
+        android:key="keyboard_height_scale"
+        android:title="@string/kb_pref_height_title"
+        app:useSimpleSummaryProvider="true" />
+
+    <ListPreference
+        android:defaultValue="right"
+        android:entries="@array/kb_aligns"
+        android:entryValues="@array/kb_align_values"
+        android:key="keyboard_align"
+        android:title="@string/kb_pref_align_title"
+        app:useSimpleSummaryProvider="true" />
+
+    <ListPreference
+        android:defaultValue="1.0"
+        android:entries="@array/kb_widths"
+        android:entryValues="@array/kb_width_values"
+        android:key="keyboard_width_scale"
+        android:title="@string/kb_pref_width_scale_title"
+        app:useSimpleSummaryProvider="true" />
+
+</PreferenceScreen>
