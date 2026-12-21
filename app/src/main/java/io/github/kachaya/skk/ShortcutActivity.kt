@@ -14,6 +14,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import io.github.kachaya.keyboard.ShortcutAction
 
 /**
  * キーショートカットの設定・カスタマイズを行うアクティビティです。

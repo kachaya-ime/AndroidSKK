@@ -1,7 +1,6 @@
 ﻿package io.github.kachaya.skk
 
 import android.annotation.SuppressLint
-import android.graphics.drawable.ColorDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -11,7 +10,6 @@ import android.view.ViewGroup
 import android.view.inputmethod.CursorAnchorInfo
 import android.widget.PopupWindow
 import android.widget.TextView
-import android.widget.ViewFlipper
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlin.math.max
@@ -38,8 +36,6 @@ class TooltipStatusController(
     var isRegistering: Boolean = false
 
     var tooltipPopup: PopupWindow? = null
-        private set
-    var helpPopup: PopupWindow? = null
         private set
 
     private val hideRunnable = Runnable {
@@ -231,7 +227,7 @@ class TooltipStatusController(
         hideHandler.removeCallbacks(showTooltipRunnable)
         tooltipPopup?.let { runCatching { it.dismiss() } }
         service.inputView?.hideFloatingCandidates()
-        helpPopup?.let { runCatching { it.dismiss() } }
+        service.inputView?.hideStrokeHelp()
     }
 
     /**
@@ -276,40 +272,5 @@ class TooltipStatusController(
         if (!isRegistering) {
             hideHandler.postDelayed(hideRunnable, service.tooltipDuration.toLong())
         }
-    }
-
-    /**
-     * ストロークヘルプ画面のポップアップを表示します。
-     */
-    fun showStrokeHelp() {
-        if (helpPopup?.isShowing == true) return
-
-        val helpView = LayoutInflater.from(service).inflate(R.layout.stroke_help, null)
-        val screenWidth = service.resources.displayMetrics.widthPixels
-
-        helpView.measure(
-            View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        val helpHeight = helpView.measuredHeight
-
-        val anchor = service.getAnchorView()?.takeIf { it.windowToken != null && it.isAttachedToWindow } ?: return
-        val loc = IntArray(2)
-        anchor.getLocationOnScreen(loc)
-
-        val popup = PopupWindow(helpView, screenWidth, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            isFocusable = true
-            isOutsideTouchable = true
-            isTouchable = true
-            setBackgroundDrawable(ColorDrawable(0))
-            animationStyle = 0
-        }
-        helpPopup = popup
-
-        (helpView as ViewFlipper).setOnClickListener { helpView.showNext() }
-
-        val targetX = loc[0]
-        val targetY = max(getStatusBarHeight(), loc[1] - helpHeight)
-        showPopupAtScreenLocation(popup, targetX, targetY)
     }
 }

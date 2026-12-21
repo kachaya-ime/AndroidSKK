@@ -10,6 +10,7 @@ import android.text.style.UnderlineSpan
 import android.util.Log
 import android.view.KeyEvent
 import androidx.preference.PreferenceManager
+import io.github.kachaya.keyboard.ShortcutAction
 import java.util.Deque
 
 /**

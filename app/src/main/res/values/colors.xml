@@ -15,9 +15,6 @@
     <color name="composing_composing">#33006699</color>
     <color name="composing_converting">#4DFFB300</color>
 
-    <!-- ストローク軌跡の色 -->
-    <color name="stroke_line_color">#333333</color>
-
     <!-- ツールチップ -->
     <color name="tooltip_fg">#1A1C1E</color>
     <color name="tooltip_bg">#CCF8F9FA</color>

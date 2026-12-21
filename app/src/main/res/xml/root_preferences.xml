@@ -26,7 +26,7 @@
         android:key="pref_physical_keyboard"
         android:summary="物理キーボード種別、SandS、モード切替キー、ショートカットなど"
         android:title="物理キーボード設定"
-        app:fragment="io.github.kachaya.skk.SettingsActivity$PhysicalKeyboardSettingsFragment"
+        app:fragment="io.github.kachaya.keyboard.PhysicalKeyboardSettingsFragment"
         />
 
     <Preference
@@ -50,64 +50,6 @@
         app:fragment="io.github.kachaya.skk.SettingsActivity$ZenzSettingsFragment"
         />
 
-    <PreferenceCategory
-        android:title="画面キーボード配列のカスタマイズ"
-        app:iconSpaceReserved="false"
-        >
-        <Preference
-            android:key="symbols_customizer"
-            android:summary="記号バーのキー配列をカスタマイズします"
-            android:title="記号バーのカスタマイズ"
-            >
-            <intent
-                android:targetClass="io.github.kachaya.keyboard.KeyboardCustomizerActivity"
-                android:targetPackage="io.github.kachaya.skk"
-                >
-                <extra android:name="pref_key"
-                    android:value="combined_symbols"
-                    />
-                <extra android:name="title"
-                    android:value="記号バーのカスタマイズ"
-                    />
-            </intent>
-        </Preference>
-
-        <Preference
-            android:key="keyboard_customizer_qwerty"
-            android:summary="QWERTYキーボードのキー配列をカスタマイズします"
-            android:title="QWERTYキー配列のカスタマイズ"
-            >
-            <intent
-                android:targetClass="io.github.kachaya.keyboard.KeyboardCustomizerActivity"
-                android:targetPackage="io.github.kachaya.skk"
-                >
-                <extra android:name="pref_key"
-                    android:value="custom_qwerty_layout"
-                    />
-                <extra android:name="title"
-                    android:value="QWERTY配列のカスタマイズ"
-                    />
-            </intent>
-        </Preference>
-
-        <Preference
-            android:key="keyboard_customizer_tablet"
-            android:summary="Tabletキーボードのキー配列をカスタマイズします"
-            android:title="Tabletキー配列のカスタマイズ"
-            >
-            <intent
-                android:targetClass="io.github.kachaya.keyboard.KeyboardCustomizerActivity"
-                android:targetPackage="io.github.kachaya.skk"
-                >
-                <extra android:name="pref_key"
-                    android:value="custom_tablet_layout"
-                    />
-                <extra android:name="title"
-                    android:value="Tablet配列のカスタマイズ"
-                    />
-            </intent>
-        </Preference>
-    </PreferenceCategory>
 
     <PreferenceCategory
         android:title="バックアップ・復元"

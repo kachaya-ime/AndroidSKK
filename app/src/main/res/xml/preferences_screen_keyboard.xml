@@ -3,42 +3,6 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     >
     <PreferenceCategory
-        android:title="@string/kb_pref_category_general"
-        app:iconSpaceReserved="false"
-        >
-        <ListPreference
-            android:defaultValue="qwerty"
-            android:entries="@array/keyboard_types"
-            android:entryValues="@array/keyboard_type_values"
-            android:key="keyboard_type"
-            android:title="キーボードの種類"
-            app:useSimpleSummaryProvider="true"
-            />
-        <ListPreference
-            android:defaultValue="auto"
-            android:entries="@array/kb_themes"
-            android:entryValues="@array/kb_theme_values"
-            android:key="keyboard_theme"
-            android:title="@string/kb_pref_theme_title"
-            app:useSimpleSummaryProvider="true"
-            />
-        <SwitchPreference
-            android:defaultValue="true"
-            android:key="haptic_feedback"
-            android:summary="@string/kb_pref_haptic_summary"
-            android:title="@string/kb_pref_haptic_title"
-            />
-        <ListPreference
-            android:defaultValue="24"
-            android:entries="@array/kb_candidate_font_sizes"
-            android:entryValues="@array/kb_candidate_font_size_values"
-            android:key="candidate_font_size"
-            android:title="@string/kb_pref_candidate_font_size_title"
-            app:useSimpleSummaryProvider="true"
-            />
-    </PreferenceCategory>
-
-    <PreferenceCategory
         android:title="画面キーボードなしの設定"
         app:iconSpaceReserved="false"
         >
@@ -196,6 +160,33 @@
         <SwitchPreference
             android:defaultValue="true"
             android:key="floating_candidate_physical_tablet"
+            android:summary="@string/kb_pref_floating_candidate_summary"
+            android:title="@string/kb_pref_floating_candidate_physical_title"
+            />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:key="category_niko"
+        android:title="ニコタッチキーボード設定"
+        app:iconSpaceReserved="false"
+        >
+        <ListPreference
+            android:defaultValue="1.0"
+            android:entries="@array/kb_heights"
+            android:entryValues="@array/kb_height_values"
+            android:key="keyboard_height_scale_niko"
+            android:title="@string/kb_pref_height_title"
+            app:useSimpleSummaryProvider="true"
+            />
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="floating_candidate_niko"
+            android:summary="@string/kb_pref_floating_candidate_summary"
+            android:title="@string/kb_pref_floating_candidate_title"
+            />
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="floating_candidate_physical_niko"
             android:summary="@string/kb_pref_floating_candidate_physical_summary"
             android:title="@string/kb_pref_floating_candidate_physical_title"
             />
@@ -207,39 +198,39 @@
         >
         <ListPreference
             android:defaultValue="right"
-            android:entries="@array/stroke_aligns"
-            android:entryValues="@array/stroke_align_values"
+            android:entries="@array/kb_aligns"
+            android:entryValues="@array/kb_align_values"
             android:key="stroke_align"
-            android:title="キーボードの寄せ方向"
+            android:title="@string/kb_pref_align_title"
             app:useSimpleSummaryProvider="true"
             />
         <ListPreference
             android:defaultValue="1.0"
-            android:entries="@array/stroke_widths"
-            android:entryValues="@array/stroke_width_values"
+            android:entries="@array/kb_widths"
+            android:entryValues="@array/kb_width_values"
             android:key="stroke_width_scale"
-            android:title="キーボードの幅"
+            android:title="@string/kb_pref_width_scale_title"
             app:useSimpleSummaryProvider="true"
             />
         <ListPreference
             android:defaultValue="1.0"
-            android:entries="@array/keyboard_heights"
-            android:entryValues="@array/keyboard_height_values"
+            android:entries="@array/kb_heights"
+            android:entryValues="@array/kb_height_values"
             android:key="keyboard_height_scale_stroke"
-            android:title="キーボードの高さ"
+            android:title="@string/kb_pref_height_title"
             app:useSimpleSummaryProvider="true"
             />
         <SwitchPreference
             android:defaultValue="true"
             android:key="floating_candidate_stroke"
-            android:summary="変換候補をフローティングポップアップで表示します"
-            android:title="フローティング表示"
+            android:summary="@string/kb_pref_floating_candidate_summary"
+            android:title="@string/kb_pref_floating_candidate_title"
             />
         <SwitchPreference
             android:defaultValue="true"
             android:key="floating_candidate_physical_stroke"
-            android:summary="物理キーボード接続時に変換候補をフローティングポップアップで表示します"
-            android:title="物理キーボード接続時のフローティング表示"
+            android:summary="@string/kb_pref_floating_candidate_physical_summary"
+            android:title="@string/kb_pref_floating_candidate_physical_title"
             />
     </PreferenceCategory>
 

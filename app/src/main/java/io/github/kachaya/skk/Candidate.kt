@@ -1,5 +1,9 @@
 ﻿package io.github.kachaya.skk
 
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
 /**
  * 変換候補 1 つを表現するデータモデルクラスです。
  *
@@ -245,3 +249,340 @@ class Candidate {
         }
     }
 }
+
+/**
+ * 変換候補（Candidate）および補完候補（Suggestion）のリストとインデックス選択状態を管理するクラス。
+ */
+class CandidateManager {
+
+    private val _candidateList = mutableListOf<Candidate>()
+
+    /** 現在保持している変換候補リスト（不変ビュー）。 */
+    val candidateList: List<Candidate>
+        get() = _candidateList
+
+    /** 変更可能な変換候補リストへの内部参照。 */
+    val mutableCandidateList: MutableList<Candidate>
+        get() = _candidateList
+
+    /** 現在選択中の変換候補のインデックス。 */
+    var currentCandidateIndex: Int = 0
+
+    /** 入力補完候補リスト。 */
+    var suggestionList: List<String> = emptyList()
+
+    /** 現在選択中の補完候補のインデックス。 */
+    var currentSuggestionIndex: Int = 0
+
+    /**
+     * 現在選択されている変換候補の文字列。
+     */
+    val currentCandidate: String
+        get() {
+            if (_candidateList.isEmpty()) return ""
+            val index = currentCandidateIndex
+            return if (index in _candidateList.indices) {
+                _candidateList[index].candidate
+            } else {
+                _candidateList[0].candidate
+            }
+        }
+
+    /**
+     * 現在選択されている入力補完の候補文字列。
+     */
+    val currentSuggestion: String?
+        get() {
+            val index = currentSuggestionIndex
+            return if (index in suggestionList.indices) suggestionList[index] else null
+        }
+
+    /**
+     * 候補リストを新しいリストで置き換えます。
+     *
+     * @param list 新しい候補リスト
+     * @param initialIndex 初期選択インデックス
+     */
+    fun setCandidates(list: List<Candidate>, initialIndex: Int = 0) {
+        _candidateList.clear()
+        _candidateList.addAll(list)
+        currentCandidateIndex = if (_candidateList.isNotEmpty()) {
+            initialIndex.coerceIn(0, _candidateList.size - 1)
+        } else {
+            0
+        }
+    }
+
+    /**
+     * 候補リスト末尾に新しい候補を追加します（重複チェックあり）。
+     *
+     * @param candidate 追加する候補
+     * @param showAnnotation アノテーションを含めて重複判定するかどうか
+     * @return 追加された場合は true
+     */
+    @Synchronized
+    fun addCandidateIfAbsent(candidate: Candidate, showAnnotation: Boolean): Boolean {
+        val key = getCandidateDisplayKey(candidate, showAnnotation)
+        if (_candidateList.any { getCandidateDisplayKey(it, showAnnotation) == key }) {
+            return false
+        }
+        _candidateList.add(candidate)
+        return true
+    }
+
+    /**
+     * 補完候補リストを設定します。
+     */
+    fun setSuggestions(list: List<String>) {
+        suggestionList = list
+        currentSuggestionIndex = 0
+    }
+
+    /**
+     * 変換候補リストをクリアします。
+     */
+    fun clearCandidates() {
+        _candidateList.clear()
+        currentCandidateIndex = 0
+    }
+
+    /**
+     * 補完候補リストをクリアします。
+     */
+    fun clearSuggestions() {
+        suggestionList = emptyList()
+        currentSuggestionIndex = 0
+    }
+
+    /**
+     * すべての候補と補完をクリアします。
+     */
+    fun clearAll() {
+        clearCandidates()
+        clearSuggestions()
+    }
+
+    /**
+     * 前または次の変換候補へインデックスを移動します。
+     *
+     * @param forward 次の候補へ進める場合は true、前へ戻す場合は false
+     * @return 移動後のインデックス。移動不可（末尾で循環しない場合など）は -1
+     */
+    fun chooseAdjacentCandidate(forward: Boolean, registerOnLastCandidate: Boolean): Int {
+        if (_candidateList.isEmpty()) return -1
+
+        if (forward) {
+            if (currentCandidateIndex < _candidateList.size - 1) {
+                currentCandidateIndex++
+                return currentCandidateIndex
+            } else if (!registerOnLastCandidate) {
+                // 末尾到達時、登録モードへ移行しない設定なら先頭へループ
+                currentCandidateIndex = 0
+                return currentCandidateIndex
+            } else {
+                // 登録モードへ移行すべき状態
+                return -2
+            }
+        } else {
+            if (currentCandidateIndex > 0) {
+                currentCandidateIndex--
+                return currentCandidateIndex
+            } else {
+                currentCandidateIndex = _candidateList.size - 1
+                return currentCandidateIndex
+            }
+        }
+    }
+
+    /**
+     * 前または次の補完候補へインデックスを移動します。
+     *
+     * @param forward 次の候補へ進める場合は true、前へ戻す場合は false
+     * @return 移動後のインデックス。補完候補がない場合は -1
+     */
+    fun chooseAdjacentSuggestion(forward: Boolean): Int {
+        if (suggestionList.isEmpty()) return -1
+        currentSuggestionIndex = if (forward) {
+            (currentSuggestionIndex + 1) % suggestionList.size
+        } else {
+            (currentSuggestionIndex - 1 + suggestionList.size) % suggestionList.size
+        }
+        return currentSuggestionIndex
+    }
+
+    /**
+     * 候補の表示・重複判定用キーを生成します。
+     */
+    fun getCandidateDisplayKey(c: Candidate, showAnnotation: Boolean): String {
+        val annotation = c.annotation
+        return if (showAnnotation && !annotation.isNullOrEmpty()) {
+            "${c.candidate};$annotation"
+        } else {
+            c.candidate
+        }
+    }
+
+    /**
+     * 重複を除外した表示用候補文字列のリストを取得します。
+     */
+    fun getAllCandidateItems(list: List<Candidate> = _candidateList, showAnnotation: Boolean): List<String> =
+        list.map { getCandidateDisplayKey(it, showAnnotation) }.distinct()
+
+    /**
+     * 表示用補完候補リストを取得します。
+     */
+    fun getAllSuggestionItems(list: List<String> = suggestionList): List<String> = list.toList()
+}
+
+/**
+ * 日付、時刻、英語大文字小文字など、文脈や入力に応じて動的に候補を生成するクラス。
+ */
+class DynamicCandidateGenerator {
+
+    /**
+     * Abbrev モードでの大文字・小文字のスタイルタイプ。
+     */
+    enum class Capitalization {
+        LOWER,
+        TITLE,
+        UPPER
+    }
+
+    /**
+     * 動的に生成される候補オブジェクトを作成します。
+     *
+     * @param text 候補テキスト
+     * @return 生成された Candidate インスタンス
+     */
+    fun createDynamicCand(text: String): Candidate {
+        return Candidate(text, text, null, null, false).apply { isDynamic = true }
+    }
+
+    /**
+     * 日付の動的候補リストを生成します。
+     */
+    fun generateDateCandidates(cal: Calendar): List<Candidate> = buildList {
+        val date = cal.time
+        val formats = listOf(
+            "yyyy年M月d日",
+            "yyyy年M月d日(E)",
+            "yyyy/MM/dd",
+            "yyyy-MM-dd",
+            "yyyy.M.d",
+            "M月d日"
+        )
+        formats.forEach { add(createDynamicCand(SimpleDateFormat(it, Locale.JAPANESE).format(date))) }
+
+        try {
+            val jaJpLocale = Locale("ja", "JP", "JP")
+            listOf("Gy年M月d日", "Gy年M月d日(E)", "GGGGGy.M.d").forEach {
+                add(createDynamicCand(SimpleDateFormat(it, jaJpLocale).format(date)))
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * 時刻の動的候補リストを生成します。
+     */
+    fun generateTimeCandidates(cal: Calendar): List<Candidate> {
+        val date = cal.time
+        return listOf(
+            "H:mm",
+            "HH:mm:ss",
+            "H時m分",
+            "H時m分s秒",
+            "a h時m分",
+            "a h:mm",
+            "yyyy/MM/dd HH:mm"
+        ).map { createDynamicCand(SimpleDateFormat(it, Locale.JAPANESE).format(date)) }
+    }
+
+    /**
+     * キーワード（"today", "date", "now", "time" 等）に対応する動的候補を取得します。
+     *
+     * @param key キーワード
+     * @return 動的候補のリスト（該当なしの場合は空リスト）
+     */
+    fun getDynamicCandidates(key: String?): List<Candidate> {
+        if (key == null) return emptyList()
+
+        val now = Calendar.getInstance()
+        return when (key.lowercase(Locale.ENGLISH)) {
+            "today", "date" -> generateDateCandidates(now)
+            "tomorrow", "tdate" -> {
+                val cal = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
+                generateDateCandidates(cal)
+            }
+
+            "yesterday", "ydate" -> {
+                val cal = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -1) }
+                generateDateCandidates(cal)
+            }
+
+            "now", "time" -> generateTimeCandidates(now)
+            "year" -> buildList {
+                val date = now.time
+                add(createDynamicCand(SimpleDateFormat("yyyy年", Locale.JAPANESE).format(date)))
+                add(createDynamicCand(SimpleDateFormat("yyyy", Locale.JAPANESE).format(date)))
+                try {
+                    val jaJpLocale = Locale("ja", "JP", "JP")
+                    add(createDynamicCand(SimpleDateFormat("Gy年", jaJpLocale).format(date)))
+                } catch (_: Exception) {
+                }
+            }
+
+            "month" -> {
+                val date = now.time
+                listOf("M月", "MM月").map {
+                    createDynamicCand(SimpleDateFormat(it, Locale.JAPANESE).format(date))
+                }
+            }
+
+            "day" -> {
+                val date = now.time
+                listOf("d日", "dd日").map {
+                    createDynamicCand(SimpleDateFormat(it, Locale.JAPANESE).format(date))
+                }
+            }
+
+            else -> emptyList()
+        }
+    }
+
+    companion object {
+        /**
+         * 見出し語（Headword）の大文字・小文字スタイルを判定します。
+         *
+         * @param headword 入力された見出し語
+         * @return [Capitalization] の値
+         */
+        fun getCapitalization(headword: String?): Capitalization {
+            if (headword.isNullOrEmpty()) return Capitalization.LOWER
+            val hasUpper = headword.any { it.isUpperCase() }
+            val hasLower = headword.any { it.isLowerCase() }
+            return when {
+                hasUpper && !hasLower -> Capitalization.UPPER
+                headword[0].isUpperCase() -> Capitalization.TITLE
+                else -> Capitalization.LOWER
+            }
+        }
+
+        /**
+         * 指定されたスタイルに従って候補文字列の大文字・小文字を自動変換します。
+         *
+         * @param text 変換対象の文字列
+         * @param cap 大文字スタイル
+         * @return 変換後の文字列
+         */
+        fun applyCapitalization(text: String?, cap: Capitalization): String? {
+            if (text.isNullOrEmpty()) return text
+            return when (cap) {
+                Capitalization.LOWER -> text
+                Capitalization.UPPER -> text.uppercase(Locale.ENGLISH)
+                Capitalization.TITLE -> if (text[0].isLowerCase()) text[0].uppercaseChar() + text.substring(1) else text
+            }
+        }
+    }
+}
+

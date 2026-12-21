@@ -17,7 +17,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.preference.PreferenceManager
 import io.github.kachaya.keyboard.InputEvent
-import io.github.kachaya.keyboard.KeyAction
+import io.github.kachaya.keyboard.PhysicalKeyBinding
 
 /**
  * 入力メソッド（IME）のメインサービス実装です。
@@ -553,7 +553,7 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
     }
 
     fun showStrokeHelp() {
-        tooltipStatusController.showStrokeHelp()
+        inputView?.showStrokeHelp()
     }
 
     companion object {
@@ -567,7 +567,9 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
 
             PreferenceManager.setDefaultValues(context, R.xml.root_preferences, false)
             PreferenceManager.setDefaultValues(context, R.xml.preferences_display, false)
-            PreferenceManager.setDefaultValues(context, R.xml.preferences_physical_keyboard, false)
+            PreferenceManager.setDefaultValues(context, io.github.kachaya.keyboard.R.xml.kb_preferences_physical_keyboard, false)
+            PreferenceManager.setDefaultValues(context, io.github.kachaya.keyboard.R.xml.kb_preferences_general, false)
+            PreferenceManager.setDefaultValues(context, io.github.kachaya.keyboard.R.xml.kb_preferences_candidate, false)
             PreferenceManager.setDefaultValues(context, R.xml.preferences_screen_keyboard, false)
         }
 

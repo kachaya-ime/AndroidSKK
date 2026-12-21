@@ -5,19 +5,21 @@ import android.util.Log
 import android.view.KeyEvent
 import io.github.kachaya.keyboard.HardwareKeyboardHandler
 import io.github.kachaya.keyboard.InputEvent
-import io.github.kachaya.keyboard.KeyAction
+import io.github.kachaya.keyboard.KeyboardLayoutNiko
+import io.github.kachaya.keyboard.PhysicalKeyBinding
+import io.github.kachaya.keyboard.ShortcutAction
 
 /**
  * 物理キーボードイベントのディスパッチを担当するクラス。
- * 共通ライブラリの [HardwareKeyboardHandler] を用いて KeyEvent を [KeyAction] に変換し、
- * SKK エンジンまたはシステム InputConnection へディスパッチします。
+ * 共通ライブラリの [HardwareKeyboardHandler] を用いて KeyEvent を [InputEvent] に変換し、
+ * [KeyAction] または SKK エンジンへディスパッチします。
  */
 class HardwareKeyDispatcher(
     private val service: InputService
 ) {
     val hardwareKeyboardHandler = HardwareKeyboardHandler(
         isSandSEnabled = service.sandS,
-        keyInterceptor = { event -> resolveCustomAction(event) }
+        keyInterceptor = { event -> resolveCustomEvent(event) }
     )
 
     var spacePressed: Boolean
@@ -43,36 +45,36 @@ class HardwareKeyDispatcher(
     }
 
     /**
-     * IME 固有の先行キー（設定されたホットキーなど）を [KeyAction] に解決します。
+     * IME 固有の先行キー（設定されたホットキーなど）を [InputEvent] に解決します。
      */
-    private fun resolveCustomAction(event: KeyEvent): KeyAction? {
+    private fun resolveCustomEvent(event: KeyEvent): InputEvent? {
         val keyCode = event.keyCode
 
         // 絵文字ピッカー呼び出し判定 (PROG_RED キー)
         if (keyCode == KeyEvent.KEYCODE_PROG_RED) {
             logI("Emoji key matched: keyCode=$keyCode (${PhysicalKeyBinding.getSingleKeyLabel(keyCode)})")
-            return KeyAction.ToggleEmojiPalette
+            return InputEvent.Command(InputEvent.CommandType.TOGGLE_EMOJI_PICKER)
         }
 
         if (keyCode == KeyEvent.KEYCODE_LANGUAGE_SWITCH || service.keyToggleEnJp?.matches(event) == true) {
             logI("Toggle En/Jp key matched: keyCode=$keyCode")
-            return KeyAction.ToggleLanguageMode
+            return InputEvent.Command(InputEvent.CommandType.TOGGLE_EN_JP)
         }
 
         if (service.keyEnglishMode?.matches(event) == true) {
             logI("keyEnglishMode matched: keyCode=$keyCode")
-            return KeyAction.EisuMode
+            return InputEvent.Command(InputEvent.CommandType.TO_ASCII_MODE)
         }
 
         if (service.keyJapaneseMode?.matches(event) == true) {
             logI("keyJapaneseMode matched: keyCode=$keyCode")
-            return KeyAction.KanaMode
+            return InputEvent.Command(InputEvent.CommandType.TO_HIRAGANA_MODE)
         }
 
         // Shift ショートカットキー判定（SKK 独自ショートカット）
         if (!event.isCtrlPressed && ((event.metaState and KeyEvent.META_SHIFT_ON) != 0 || event.isShiftPressed)) {
             if (keyCode in SHIFT_SHORTCUT_KEYS && service.engine?.processShortcutKey(keyCode, true) == true) {
-                return KeyAction.DirectCommit("") // エンジン側で直接消費済み
+                return InputEvent.Text("") // エンジン側で直接消費済み
             }
         }
 
@@ -86,75 +88,74 @@ class HardwareKeyDispatcher(
         if (service.isInputDisabled || service.engine?.ignoresKeyEvent() == true) {
             return superOnKeyUp(keyCode, event)
         }
-        hardwareKeyboardHandler.isSandSEnabled = service.sandS
 
-        val handled = hardwareKeyboardHandler.onKeyUp(event) { action ->
-            executeAction(action)
-            true
+        if (hardwareKeyboardHandler.onKeyUp(event) { inputEvent ->
+                dispatchEvent(inputEvent)
+                true
+            }
+        ) {
+            return true
         }
-        return if (handled) true else superOnKeyUp(keyCode, event)
+
+        return superOnKeyUp(keyCode, event)
     }
 
     /**
-     * キーダウンイベントを処理します。
+     * キーダウンイベントをディスパッチします。
      */
     fun onKeyDown(keyCode: Int, event: KeyEvent, superOnKeyDown: (Int, KeyEvent) -> Boolean): Boolean {
-        logI("onKeyDown: keyCode=$keyCode (${PhysicalKeyBinding.getSingleKeyLabel(keyCode)}), event=$event")
-        if (service.isInputDisabled) {
+        if (service.isInputDisabled || service.engine?.ignoresKeyEvent() == true) {
             return superOnKeyDown(keyCode, event)
         }
 
-        if (service.engine?.ignoresKeyEvent() == true) {
-            return superOnKeyDown(keyCode, event)
-        }
-
-        hardwareKeyboardHandler.isSandSEnabled = service.sandS
-
-        // 変換中の Back キーによる候補キャンセル
-        if (keyCode == KeyEvent.KEYCODE_BACK && service.engine?.hasComposing() == true) {
-            if (service.engine?.handleBackKey() == true) return true
-        }
-
-        val handled = hardwareKeyboardHandler.onKeyDown(event) { action ->
-            executeAction(action)
+        // 1. 物理キーボードハンドラで解析
+        val handled = hardwareKeyboardHandler.onKeyDown(event) { inputEvent ->
+            dispatchEvent(inputEvent)
             true
         }
-        return if (handled) true else superOnKeyDown(keyCode, event)
+
+        if (handled) {
+            return true
+        }
+
+        // 2. ショートカット・修飾キー処理
+        val isCtrl = event.isCtrlPressed || (event.metaState and KeyEvent.META_CTRL_ON) != 0
+        if (isCtrl) {
+            return handleCtrlKey(keyCode)
+        }
+
+        return superOnKeyDown(keyCode, event)
     }
 
     /**
      * 抽象キーアクション（[KeyAction]）を実行します。
      */
     fun executeAction(action: KeyAction) {
-        if (service.isInputDisabled) return
+        logI("executeAction: action=$action")
 
         when (action) {
             is KeyAction.InputChar -> {
                 val text = action.text
                 if (text.length == 1) {
-                    val c = if (action.isShift) text[0].uppercaseChar() else text[0]
-                    val code = c.code
-                    if (!Character.isLetter(code) && !Character.isDigit(code) && c !in ENGINE_SYMBOL_CHARS) {
-                        service.engine?.let { eng ->
-                            if (eng.hasComposing()) {
-                                eng.converter.flush()
-                            }
-                        }
-                        service.commitText(c.toString(), 1)
-                    } else {
-                        processKey(code)
-                    }
+                    processKey(text[0].code)
                 } else {
-                    service.commitText(text, 1)
+                    service.engine?.commitTextSKK(text, 1)
                 }
             }
 
             is KeyAction.KanaInput -> {
                 val char = action.char
                 if (char.length == 1) {
-                    processKey(char[0].code)
+                    val unicode = char[0].code
+                    if (KeyboardLayoutNiko.isDirectCommit(char)) {
+                        processKey(unicode)
+                    } else {
+                        val isShifted = action.char.firstOrNull()?.isUpperCase() == true
+                        val event = InputEvent.FunctionalKey(unicode, isShifted = isShifted)
+                        dispatchEvent(event)
+                    }
                 } else {
-                    service.commitText(char, 1)
+                    service.engine?.commitTextSKK(char, 1)
                 }
             }
 
@@ -162,7 +163,6 @@ class HardwareKeyDispatcher(
 
             KeyAction.DeleteForward -> {
                 service.engine?.processShortcutAction(ShortcutAction.FORWARD_DELETE)
-                    ?: service.sendDownUpKeyEvents(KeyEvent.KEYCODE_FORWARD_DEL)
             }
 
             KeyAction.DeleteSelectedCandidate -> {
@@ -172,14 +172,14 @@ class HardwareKeyDispatcher(
             KeyAction.SpaceOrConvert -> processKey(' '.code)
 
             KeyAction.FullWidthSpace -> {
-                service.commitText("　", 1)
+                processKey('　'.code)
             }
 
             is KeyAction.Commit -> {
                 if (action.isShift) {
-                    service.engine?.sendShiftEnter() ?: handleEnter()
+                    service.sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
                 } else {
-                    handleEnter()
+                    service.engine?.handleEnter()
                 }
             }
 
@@ -194,15 +194,15 @@ class HardwareKeyDispatcher(
             }
 
             KeyAction.CommitHankakuKatakana -> {
-                service.engine?.changeMode(SKKMode.HalfKatakana, false)
+                service.engine?.toggleKana()
             }
 
             KeyAction.CommitZenkakuAlphanumeric -> {
-                service.engine?.changeMode(SKKMode.FullLatin, true)
+                service.engine?.toASCIIMode()
             }
 
             KeyAction.CommitHankakuAlphanumeric -> {
-                service.engine?.changeMode(SKKMode.HalfLatin, true)
+                service.engine?.toASCIIMode()
             }
 
             KeyAction.ToggleLanguageMode -> service.engine?.toggleEnglishJapanese()
@@ -230,13 +230,13 @@ class HardwareKeyDispatcher(
             KeyAction.Reconvert -> service.engine?.reConversion()
 
             KeyAction.SelectAll -> {
-                service.engine?.processShortcutAction(ShortcutAction.LINE_START)
+                service.sendDownUpKeyEvents(KeyEvent.KEYCODE_A)
             }
 
             KeyAction.Undo -> service.engine?.handleCancel()
 
             KeyAction.Cut -> {
-                service.engine?.processShortcutAction(ShortcutAction.KILL_LINE)
+                service.sendDownUpKeyEvents(KeyEvent.KEYCODE_X)
             }
 
             KeyAction.Copy -> {}
@@ -250,12 +250,10 @@ class HardwareKeyDispatcher(
 
             KeyAction.MoveHome -> {
                 service.engine?.processShortcutAction(ShortcutAction.LINE_START)
-                    ?: service.sendDownUpKeyEvents(KeyEvent.KEYCODE_MOVE_HOME)
             }
 
             KeyAction.MoveEnd -> {
                 service.engine?.processShortcutAction(ShortcutAction.LINE_END)
-                    ?: service.sendDownUpKeyEvents(KeyEvent.KEYCODE_MOVE_END)
             }
 
             KeyAction.PageUp -> service.sendDownUpKeyEvents(KeyEvent.KEYCODE_PAGE_UP)
@@ -269,7 +267,7 @@ class HardwareKeyDispatcher(
 
             is KeyAction.DirectCommit -> {
                 if (action.text.isNotEmpty()) {
-                    service.commitText(action.text, 1)
+                    service.engine?.commitTextSKK(action.text, 1)
                 }
             }
 
@@ -320,8 +318,17 @@ class HardwareKeyDispatcher(
                     InputEvent.CommandType.TO_ASCII_MODE -> executeAction(KeyAction.EisuMode)
                     InputEvent.CommandType.TO_HIRAGANA_MODE -> executeAction(KeyAction.KanaMode)
                     InputEvent.CommandType.TOGGLE_EMOJI_PICKER -> executeAction(KeyAction.ToggleEmojiPalette)
+                    InputEvent.CommandType.TOGGLE_SYMBOL_PALETTE -> executeAction(KeyAction.ToggleSymbolPalette)
+                    InputEvent.CommandType.TOGGLE_CANDIDATE_EXPAND -> executeAction(KeyAction.ToggleCandidateExpand)
                     InputEvent.CommandType.LAUNCH_SETTINGS -> executeAction(KeyAction.LaunchSettings)
                     InputEvent.CommandType.SHOW_STROKE_HELP -> executeAction(KeyAction.ShowStrokeHelp)
+                    InputEvent.CommandType.NIKO_TOGGLE -> executeAction(KeyAction.NikoToggle)
+                    InputEvent.CommandType.NIKO_TOGGLE_LANG -> executeAction(KeyAction.NikoToggleLanguageMode)
+                    InputEvent.CommandType.COMMIT_KATAKANA -> executeAction(KeyAction.CommitKatakana)
+                    InputEvent.CommandType.DELETE_FORWARD -> executeAction(KeyAction.DeleteForward)
+                    InputEvent.CommandType.DELETE_SELECTED_CANDIDATE -> executeAction(KeyAction.DeleteSelectedCandidate)
+                    InputEvent.CommandType.FULL_WIDTH_SPACE -> executeAction(KeyAction.FullWidthSpace)
+                    InputEvent.CommandType.RECONVERT -> executeAction(KeyAction.Reconvert)
                 }
             }
         }
@@ -333,69 +340,68 @@ class HardwareKeyDispatcher(
         }
     }
 
-    fun handleBackspace() {
-        if (service.isInputDisabled) return
-        if (service.engine?.handleBackspace() != true) {
-            service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+    internal fun handleBackspace() {
+        if (!service.isInputDisabled) {
+            service.engine?.handleBackspace()
         }
     }
 
-    fun handleEnter() {
-        if (service.isInputDisabled) return
-        if (service.engine?.handleEnter() != true) {
-            service.sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+    internal fun handleEnter() {
+        if (!service.isInputDisabled) {
+            service.engine?.handleEnter()
         }
     }
 
-    fun handleCtrlKey(keyCode: Int) {
-        if (service.isInputDisabled) return
-        if (keyCode == KeyEvent.KEYCODE_SPACE) {
-            service.engine?.let {
-                it.toggleEnglishJapanese()
-                return
-            }
-        }
-        if (service.engine?.processShortcutKey(keyCode) == false) {
-            service.currentInputConnection?.let { ic ->
-                val now = SystemClock.uptimeMillis()
-                val ctrlMeta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
-                ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, ctrlMeta))
-                ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, ctrlMeta))
-            }
+    internal fun handleTab(isShifted: Boolean) {
+        if (!service.isInputDisabled) {
+            service.engine?.processTab(isShifted)
         }
     }
 
-    fun handleTab(isShifted: Boolean) {
-        if (service.isInputDisabled) return
-        if (service.engine?.processTab(isShifted) != true) {
-            service.sendDownUpKeyEvents(KeyEvent.KEYCODE_TAB)
+    internal fun handleEscape() {
+        if (!service.isInputDisabled) {
+            service.engine?.handleCancel()
         }
     }
 
-    fun handleEscape() {
-        if (service.isInputDisabled) return
-        if (service.engine?.handleCancel() != true) {
-            service.sendDownUpKeyEvents(KeyEvent.KEYCODE_ESCAPE)
+    internal fun handleDpad(keyCode: Int) {
+        if (!service.isInputDisabled) {
+            service.engine?.handleDpad(keyCode)
         }
     }
 
-    fun handleDpad(keyCode: Int) {
-        if (service.isInputDisabled) return
-        if (service.engine?.handleDpad(keyCode) != true) {
-            service.sendDownUpKeyEvents(keyCode)
+    internal fun handleCtrlKey(keyCode: Int): Boolean {
+        if (service.isInputDisabled) return false
+        val charStr = getCharFromKeyCode(keyCode) ?: return false
+        val unicode = charStr.lowercase()[0].code
+        val now = SystemClock.uptimeMillis()
+        val event = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, KeyEvent.META_CTRL_ON)
+        val interceptEvent = resolveCustomEvent(event)
+        if (interceptEvent != null) {
+            dispatchEvent(interceptEvent)
+            return true
         }
+        service.engine?.processKey(unicode)
+        return true
+    }
+
+    private fun getCharFromKeyCode(keyCode: Int): String? = when (keyCode) {
+        in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> ('a' + (keyCode - KeyEvent.KEYCODE_A)).toString()
+        KeyEvent.KEYCODE_LEFT_BRACKET -> "["
+        KeyEvent.KEYCODE_RIGHT_BRACKET -> "]"
+        KeyEvent.KEYCODE_BACKSLASH -> "\\"
+        KeyEvent.KEYCODE_SLASH -> "/"
+        KeyEvent.KEYCODE_COMMA -> ","
+        KeyEvent.KEYCODE_PERIOD -> "."
+        else -> null
     }
 
     companion object {
-        val SHIFT_SHORTCUT_KEYS: Set<Int> = setOf(
+        private val SHIFT_SHORTCUT_KEYS = setOf(
             KeyEvent.KEYCODE_SPACE,
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_TAB,
             KeyEvent.KEYCODE_DEL
-        )
-
-        val ENGINE_SYMBOL_CHARS: Set<Char> = setOf(
-            '.', ',', '/', '>', '<', '?', '-', '~', '[', ']'
         )
     }
 }

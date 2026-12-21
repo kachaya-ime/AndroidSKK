@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.view.KeyEvent
 import androidx.core.content.edit
 import androidx.preference.PreferenceManager
+import io.github.kachaya.keyboard.ShortcutAction
 import org.json.JSONObject
 
 /**

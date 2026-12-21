@@ -17,8 +17,8 @@
     <SwitchPreference
         android:defaultValue="true"
         android:key="show_annotation"
-        android:summary="候補表示時に注釈（;以降）を表示します"
-        android:title="候補の注釈を表示"
+        android:summary="@string/kb_pref_show_annotation_summary"
+        android:title="@string/kb_pref_show_annotation_title"
         />
     <SwitchPreference
         android:defaultValue="false"
