@@ -25,7 +25,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar">
+        android:theme="@style/Theme.AndroidSKK">
         <activity
             android:name=".DictionaryTool"
             android:exported="false"
@@ -51,9 +51,9 @@
             android:label="キー配列のカスタマイズ">
         </activity>
         <activity
-            android:name=".ShortcutActivity"
+            android:name="io.github.kachaya.keyboard.KeyShortcutListActivity"
             android:exported="false"
-            android:label="ショートカットキーの設定">
+            android:label="キーショートカットの設定">
         </activity>
 
         <service

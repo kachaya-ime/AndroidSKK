@@ -4,12 +4,6 @@
     >
     <SwitchPreference
         android:defaultValue="true"
-        android:key="show_status_bar_icon"
-        android:summary="ステータスバーに現在のモードアイコンを表示します"
-        android:title="ステータスバーのモードアイコン表示"
-        />
-    <SwitchPreference
-        android:defaultValue="true"
         android:key="display_state"
         android:summary="入力中に▽や▼を表示します"
         android:title="▽▼モード表示"
@@ -38,8 +32,8 @@
         />
     <ListPreference
         android:defaultValue="top"
-        android:entries="@array/tooltip_positions"
-        android:entryValues="@array/tooltip_position_values"
+        android:entries="@array/kb_tooltip_positions"
+        android:entryValues="@array/kb_tooltip_position_values"
         android:key="tooltip_position"
         android:title="ツールチップ表示位置"
         app:useSimpleSummaryProvider="true"

@@ -141,16 +141,15 @@ https://jdbm.sourceforge.net/
 
 ### llama.cpp
 
-本ソフトウェアは、Zenz AI かな漢字変換（オンデバイス LLM 推論）のバックエンドエンジンとして miwa 氏 (ensan-hcl) によるパッチ版 llama.cpp を使用しています。
+本ソフトウェアは、Nagamochi AI かな漢字変換（オンデバイス LLM/RWKV-7 推論）のバックエンドエンジンとして ggml-org/llama.cpp を使用しています。
 
-- **リポジトリ**: [https://github.com/ensan-hcl/llama.cpp](https://github.com/ensan-hcl/llama.cpp) (本家: [ggerganov/llama.cpp](https://github.com/ggerganov/llama.cpp))
-- **開発・パッチ提供**: miwa 氏 (ensan-hcl) / Georgi Gerganov and contributors
+- **リポジトリ**: [https://github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)
 - **ライセンス**: MIT License
 
 ```
 MIT License
 
-Copyright (c) 2023-2024 Georgi Gerganov
+Copyright (c) 2023-2025 Georgi Gerganov and contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -171,12 +170,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Zenz AI かな漢字変換モデル
+### Nagamochi AI (RWKV-7) かな漢字変換モデル
 
-本ソフトウェアのオンデバイス LLM 変換機能には、miwa 氏 (ensan-hcl) により開発・公開されている日本語かな漢字変換モデル Zenz を使用しています。
+本ソフトウェアのオンデバイス AI 変換機能には、Miwa-Keita 氏 (ensan-hcl) により開発・公開されている日本語かな漢字変換モデル nagamochi-v1-stage2 (`model-Q5_K_M.gguf`) を使用しています。
 
-- **リポジトリ**: [https://huggingface.co/ensan-hcl/Zenz-v3.2](https://huggingface.co/ensan-hcl/Zenz-v3.2)
-- **開発者**: miwa 氏 (ensan-hcl)
+- **リポジトリ**: [https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2](https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2)
+- **開発者**: Miwa-Keita 氏 (ensan-hcl)
 - **ライセンス**: Apache License, Version 2.0
 
 ### 商標・権利関係について

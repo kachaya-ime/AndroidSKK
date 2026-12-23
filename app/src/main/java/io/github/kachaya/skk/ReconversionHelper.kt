@@ -1,4 +1,4 @@
-﻿package io.github.kachaya.skk
+package io.github.kachaya.skk
 
 import android.view.inputmethod.InputConnection
 
@@ -78,35 +78,22 @@ class ReconversionHelper {
         }
 
         /**
-         * カーソル直後の文字列から、先頭に連続するひらがなを抽出します。
-         */
-        fun extractHiraganaAfterCursor(textAfter: CharSequence?): String {
-            if (textAfter.isNullOrEmpty()) return ""
-            return textAfter.takeWhile { it in '\u3041'..'\u309F' }.toString()
-        }
-
-        /**
          * ひらがな文字列から、辞書に登録されている最長一致する末尾部分文字列（カーソル前用）を検索します。
          */
         fun findBestHeadwordBefore(fullHiragana: String, dictionary: Dictionary?): String {
             if (fullHiragana.isEmpty()) return ""
-            return fullHiragana.indices
+            val match = fullHiragana.indices
                 .asSequence()
                 .map { fullHiragana.substring(it) }
-                .firstOrNull { !dictionary?.findCandidates(it, null).isNullOrEmpty() }
-                ?: fullHiragana
-        }
+                .firstOrNull { !dictionary?.findCandidates(it, "").isNullOrEmpty() }
+            if (match != null) return match
 
-        /**
-         * ひらがな文字列から、辞書に登録されている最長一致する先頭部分文字列（カーソル後用）を検索します。
-         */
-        fun findBestHeadwordAfter(fullHiragana: String, dictionary: Dictionary?): String {
-            if (fullHiragana.isEmpty()) return ""
-            return (fullHiragana.length downTo 1)
-                .asSequence()
-                .map { fullHiragana.substring(0, it) }
-                .firstOrNull { !dictionary?.findCandidates(it, null).isNullOrEmpty() }
-                ?: fullHiragana
+            val particles = setOf('は', 'が', 'に', 'を', 'で', 'の', 'と', 'も', 'へ')
+            if (fullHiragana.length > 1 && fullHiragana[0] in particles) {
+                return fullHiragana.substring(1)
+            }
+
+            return fullHiragana
         }
     }
 }

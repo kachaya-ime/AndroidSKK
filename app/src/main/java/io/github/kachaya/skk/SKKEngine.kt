@@ -1,4 +1,4 @@
-﻿package io.github.kachaya.skk
+package io.github.kachaya.skk
 
 import android.content.Context
 import android.content.Intent
@@ -99,16 +99,20 @@ class SKKEngine(
     /** 動的候補生成器（日付、時刻、大文字小文字など）。 */
     val dynamicCandidateGenerator: DynamicCandidateGenerator = DynamicCandidateGenerator()
 
-    /** Zenz AI かな漢字変換エンジン連携。 */
-    private val zenzCoordinator: ZenzCoordinator = ZenzCoordinator(
+    /** Nagamochi AI (RWKV-7) かな漢字変換エンジン連携。 */
+    private val nagamochiCoordinator: NagamochiCoordinator = NagamochiCoordinator(
         context = context,
-        onCandidateReceived = { addZenzCandidate(it) },
-        onConversionCompleted = { updateCandidates() }
+        onCandidateReceived = { addAiCandidate(it) },
+        onConversionCompleted = {
+            isAiConverting = false
+            updateCandidates()
+            service?.requestUIUpdate()
+        }
     )
 
-    /** Zenz AI かな漢字変換エンジン。 */
-    val zenzEngine: ZenzEngine?
-        get() = zenzCoordinator.zenzEngine
+    /** Nagamochi AI かな漢字変換エンジン。 */
+    val nagamochiEngine: NagamochiEngine?
+        get() = nagamochiCoordinator.nagamochiEngine
 
     /** ▽（見出し語入力中）の背景色。 */
     private var colorComposing: Int = 0
@@ -134,7 +138,8 @@ class SKKEngine(
      * 送り仮名の先頭となるアルファベットの子音（送り子音）。
      * 辞書検索（送りありエントリの特定）に必須の情報です。
      */
-    private var okuriConsonant: String? = null
+    var okuriConsonant: String? = null
+        private set
 
     /** 状態表示（▼▽）の目印を表示するかどうか。 */
     private var displayState: Boolean = true
@@ -156,9 +161,6 @@ class SKKEngine(
 
     val postConversionOriginalText: String?
         get() = reconversionHelper.postConversionOriginalText
-
-    /** ショートカットキーの割り当てマップ。 */
-    private var shortcutMap: Map<Int, ShortcutAction>? = null
 
     /**
      * 漢字変換、Abbrev 変換、または単語登録バッファのいずれかに未確定の内容があるか判定します。
@@ -227,17 +229,15 @@ class SKKEngine(
     val currentSuggestion: String?
         get() = suggestionList.getOrNull(currentSuggestionIndex)
 
-    /**
-     * 現在の状態またはモードに応じたアイコンの種類。
-     */
-    val currentIcon: SKKIcon
-        get() = state.icon.takeIf { it != SKKIcon.NONE } ?: mode.icon
+    /** AI 変換が推論中であるかどうか。 */
+    var isAiConverting: Boolean = false
+        private set
 
     /**
      * 現在の状態またはモードに応じたツールチップテキスト。
      */
     val currentTooltip: String?
-        get() = state.text ?: mode.text
+        get() = if (isAiConverting) "AI変換中..." else (state.text ?: mode.text)
 
     init {
         fullWidthSeparatorMap["."] = "。"
@@ -311,9 +311,7 @@ class SKKEngine(
         registerOnLastCandidate = prefs.getBoolean("register_on_last_candidate", true)
         showAnnotation = prefs.getBoolean("show_annotation", true)
 
-        shortcutMap = KeyShortcutManager.loadMappings(prefs)
-
-        zenzCoordinator.reloadPreferences(prefs)
+        nagamochiCoordinator.reloadPreferences(prefs)
 
         logI("readPrefs: useKutenJp =$useKutenJp")
         logI("readPrefs: useToutenJp =$useToutenJp")
@@ -353,30 +351,6 @@ class SKKEngine(
             mode.processKey(this, code)
         }
         updateComposingText()
-    }
-
-    /**
-     * ショートカットキー（Ctrl または Shift + 特殊キー）入力を処理します。
-     *
-     * 状態（State）およびモード（Mode）に処理を委譲します。
-     * 共通のデフォルト処理（カーソル移動等）は行わず、各状態・モードの責務とします。
-     *
-     * @param keyCode KeyEventで定義されているキーコード
-     * @param isShift Shift修飾キーが付加されているか
-     * @return イベントを消費した場合は true
-     */
-    fun processShortcutKey(keyCode: Int, isShift: Boolean = false): Boolean {
-        val key = if (isShift) {
-            keyCode or KeyShortcutManager.SHIFT_MASK
-        } else {
-            if (KeyShortcutManager.isSystemReserved(keyCode)) return false
-            keyCode
-        }
-        val action = shortcutMap?.get(key) ?: KeyShortcutManager.getDefaultMappings()[key]
-        if (action == null || action == ShortcutAction.NONE) {
-            return false
-        }
-        return processShortcutAction(action)
     }
 
     /**
@@ -432,6 +406,19 @@ class SKKEngine(
     }
 
     /**
+     * カーソル右側の 1 文字（選択範囲があればその選択範囲）を削除します（Delete 相当）。
+     * キーイベント経由ではなく InputConnection へ直接指示します。
+     */
+    fun deleteForward() {
+        val ic = service?.currentInputConnection ?: return
+        if (ic.getSelectedText(0).isNullOrEmpty()) {
+            ic.deleteSurroundingText(0, 1)
+        } else {
+            ic.commitText("", 1)
+        }
+    }
+
+    /**
      * Shift+Enter キーイベントをエディタに送信します（チャットアプリ等での送信なし改行用）。
      */
     fun sendShiftEnter() {
@@ -467,7 +454,7 @@ class SKKEngine(
      */
     fun commitRomajiText(text: String?, initial: Char, isUpper: Boolean) {
         if (mode == SKKMode.HalfLatin || mode == SKKMode.FullLatin) {
-            val committedText = text?.let { fullWidthSeparatorMap[it] ?: it }.orEmpty()
+            val committedText = text?.let { fullWidthSeparatorMap[it] ?: it }
             state.processText(this, committedText, initial, isUpper)
             return
         }
@@ -480,7 +467,7 @@ class SKKEngine(
         }
 
         // 句読点変換の適用 (Mapにない場合は元のtextをそのまま使用)
-        val committedText = text?.let { fullWidthSeparatorMap[it] ?: it }.orEmpty()
+        val committedText = text?.let { fullWidthSeparatorMap[it] ?: it }
         state.processText(this, committedText, initial, isUpper)
     }
 
@@ -1045,7 +1032,7 @@ class SKKEngine(
     fun registrationConversionStart(): Boolean {
         val regInfo = registrationStack.peekFirst() ?: return false
         val query = regInfo.key
-        val rawList = dictionary?.findCandidates(query, regInfo.okurigana).orEmpty()
+        val rawList = dictionary?.findCandidates(query, regInfo.okurigana.orEmpty()).orEmpty()
         val list = if (rawList.isEmpty()) {
             mutableListOf(createDynamicCand(query))
         } else {
@@ -1117,9 +1104,13 @@ class SKKEngine(
      * @return 1 つ以上の候補が見つかった場合は true
      */
     private fun conversionStartInternal(abbrev: Boolean, lastCandidate: Boolean): Boolean {
-        val query = headword.toString() + okuriConsonant.orEmpty()
+        var query = headword.toString()
+        Log.i("conversionStartInternal", "query='$query', abbrev=$abbrev, lastCandidate=$lastCandidate")
+        if (okuriConsonant != null) {
+            query += okuriConsonant
+        }
 
-        val dictList = dictionary?.findCandidates(query, okurigana).orEmpty()
+        val dictList = dictionary?.findCandidates(query, okurigana.orEmpty()).orEmpty()
         val dynamicList = getDynamicCandidates(query)
 
         val seen = mutableSetOf<String>()
@@ -1209,18 +1200,25 @@ class SKKEngine(
     fun convertTextBeforeCursor(): Boolean {
         val ic = service?.currentInputConnection ?: return false
 
-        // カーソル直前の文字列を取得（最大100文字）
-        val textBefore = ic.getTextBeforeCursor(100, 0)
+        val rawTextBefore = ic.getTextBeforeCursor(100, 0)
+        // 改行を跨がず、カーソル直前の同一行の文字列のみを抽出対象とする
+        val textBefore = rawTextBefore?.toString()?.substringAfterLast('\n')?.substringAfterLast('\r') ?: ""
         val fullHiragana = ReconversionHelper.extractHiraganaBeforeCursor(textBefore)
         if (fullHiragana.isEmpty()) return false
 
-        val isZenzActive = zenzEngine?.isEnabled == true
+        val isNagamochiActive = nagamochiEngine?.isEnabled == true
+        val targetHeadword = if (isNagamochiActive) {
+            fullHiragana
+        } else {
+            ReconversionHelper.findBestHeadwordBefore(fullHiragana, dictionary)
+        }
 
-        if (isZenzActive) {
-            // Zenz AI (後から変換): SKK候補は使わず、Zenzエンジン候補のみを使用
-            val targetHeadword = fullHiragana
-            val leftContext = if (textBefore != null && textBefore.length > targetHeadword.length) {
-                textBefore.subSequence(0, textBefore.length - targetHeadword.length).toString()
+        Log.i("SKKEngine", "convertTextBeforeCursor: fullHiragana='$fullHiragana', targetHeadword='$targetHeadword', textBefore='$textBefore', isNagamochiActive=$isNagamochiActive")
+        if (targetHeadword.isEmpty()) return false
+
+        if (isNagamochiActive) {
+            val leftContext = if (textBefore.length > targetHeadword.length) {
+                textBefore.substring(0, textBefore.length - targetHeadword.length)
             } else {
                 ""
             }
@@ -1237,11 +1235,11 @@ class SKKEngine(
             candidateManager.clearCandidates()
             updateCandidates()
 
-            startZenzConversion(targetHeadword, leftContext)
+            startNagamochiConversion(targetHeadword, leftContext)
             updateComposingText()
             return true
         } else {
-            // Zenz非使用時: SKK辞書から最長一致を検索
+            // Nagamochi非使用時: SKK辞書から最長一致を検索
             val targetHeadword = ReconversionHelper.findBestHeadwordBefore(fullHiragana, dictionary)
 
             ic.deleteSurroundingText(targetHeadword.length, 0)
@@ -1267,81 +1265,121 @@ class SKKEngine(
     }
 
     /**
-     * カーソル位置以降のひらがなを取得し、SKKの見出し語として変換を開始します。
-     *
-     * @return 変換が正常に開始された場合は true
+     * Nagamochi AI かな漢字変換エンジンに非同期リクエストを送信し、結果を候補リストに逐次反映します。
      */
-    fun convertTextAfterCursor(): Boolean {
-        val ic = service?.currentInputConnection ?: return false
+    private fun startNagamochiConversion(reading: String, leftContext: String) {
+        isAiConverting = true
+        service?.requestUIUpdate()
 
-        // カーソル直後の文字列を取得（最大100文字）
-        val textAfter = ic.getTextAfterCursor(100, 0)
-        val fullHiragana = ReconversionHelper.extractHiraganaAfterCursor(textAfter)
-        if (fullHiragana.isEmpty()) return false
-
-        val isZenzActive = zenzEngine?.isEnabled == true
-
-        if (isZenzActive) {
-            // Zenz AI (後から変換): SKK候補は使わず、Zenzエンジン候補のみを使用
-            val targetHeadword = fullHiragana
-            val leftContext = ic.getTextBeforeCursor(100, 0)?.toString().orEmpty()
-
-            ic.deleteSurroundingText(0, targetHeadword.length)
-            reconversionHelper.recordPostConversion(targetHeadword, isAfterCursor = true)
-
-            headword.setLength(0)
-            headword.append(targetHeadword)
-            okurigana = null
-            okuriConsonant = null
-
-            changeState(SKKState.PostConversion)
-            candidateManager.clearCandidates()
-            updateCandidates()
-
-            startZenzConversion(targetHeadword, leftContext)
-            updateComposingText()
-            return true
-        } else {
-            // Zenz非使用時: SKK辞書から最長一致を検索
-            val targetHeadword = ReconversionHelper.findBestHeadwordAfter(fullHiragana, dictionary)
-
-            ic.deleteSurroundingText(0, targetHeadword.length)
-            reconversionHelper.recordPostConversion(targetHeadword, isAfterCursor = true)
-
-            headword.setLength(0)
-            headword.append(targetHeadword)
-            okurigana = null
-            okuriConsonant = null
-
-            val success = conversionStartInternal(abbrev = false, lastCandidate = false)
-            if (success) {
-                changeState(SKKState.PostConversion)
-            } else {
-                restorePostConversion()
-                reset()
-                changeState(SKKState.Direct)
+        val dictCandidates = expandDictCandidates(reading)
+        if (dictCandidates.isNotEmpty()) {
+            for (c in dictCandidates) {
+                candidateManager.addCandidateIfAbsent(c, showAnnotation)
             }
-
-            updateComposingText()
-            return true
+            updateCandidates()
         }
+
+        nagamochiCoordinator.startConversion(reading, leftContext)
     }
 
     /**
-     * Zenz AI かな漢字変換エンジンに非同期リクエストを送信し、結果を候補リストに逐次反映します。
+     * 読み（ひらがな）から直接ヒットまたは語幹＋語尾結合による SKK 辞書の同音異義語候補を展開します。
      */
-    private fun startZenzConversion(reading: String, leftContext: String) {
-        zenzCoordinator.startConversion(reading, leftContext)
+    private fun expandDictCandidates(reading: String): List<Candidate> {
+        val result = mutableListOf<Candidate>()
+        val seen = mutableSetOf<String>()
+
+        val directHits = dictionary?.findCandidates(reading, "")
+        if (!directHits.isNullOrEmpty()) {
+            for (c in directHits) {
+                if (seen.add(c.candidate)) {
+                    result.add(c)
+                }
+            }
+        }
+
+        val suffixes = listOf("です", "ます", "たい", "した", "な", "の", "だ", "である")
+        for (suffix in suffixes) {
+            if (reading.endsWith(suffix) && reading.length > suffix.length) {
+                val stem = reading.substring(0, reading.length - suffix.length)
+                val stemHits = dictionary?.findCandidates(stem, "")
+                if (!stemHits.isNullOrEmpty()) {
+                    for (c in stemHits) {
+                        val combinedSurface = c.candidate + suffix
+                        if (seen.add(combinedSurface)) {
+                            result.add(Candidate(c.rawCandidate + suffix, combinedSurface, annotation = "SKK"))
+                        }
+                    }
+                }
+            }
+        }
+
+        return result
     }
 
     /**
-     * Zenz AI から生成された変換候補を1つずつ安全に候補リスト末尾へ追加し、リアルタイムに画面更新します。
+     * AI変換（Nagamochi）から生成された変換候補を1つずつ安全に候補リスト末尾へ追加し、リアルタイムに画面更新します。
      */
     @Synchronized
-    private fun addZenzCandidate(candidate: Candidate) {
-        if (candidateManager.addCandidateIfAbsent(candidate, showAnnotation)) {
+    private fun addAiCandidate(candidate: Candidate) {
+        if (candidateManager.addCandidateIfAbsent(candidate, showAnnotation, atFront = true)) {
+            Log.i("SKKEngine", "AI candidate added at front: '${candidate.candidate}' (annotation='${candidate.annotation}'), current_total=${_candidateList.size}")
+            expandPhraseCandidates(candidate.rawCandidate, candidate.candidate)
             updateCandidates()
         }
+    }
+
+    /**
+     * AI変換結果（例: "私の名前は中野です"）の末尾語幹の同音異義語（"中野" -> "仲野", "中埜"）を展開し、
+     * 長文全体での漢字バリエーション候補（例: "私の名前は仲野です", "私の名前は中埜です"）を動的に追加生成します。
+     * 手動の suffix リストを使わず、末尾の共通ひらがな語尾を全自動で判定します。
+     */
+    private fun expandPhraseCandidates(reading: String, primarySurface: String) {
+        if (reading.isEmpty() || primarySurface.isEmpty()) return
+
+        var suffixLen = 0
+        while (suffixLen < primarySurface.length && suffixLen < reading.length) {
+            val c1 = primarySurface[primarySurface.length - 1 - suffixLen]
+            val c2 = reading[reading.length - 1 - suffixLen]
+            if (c1 == c2 && c1.isHiragana()) {
+                suffixLen++
+            } else {
+                break
+            }
+        }
+
+        val suffix = primarySurface.takeLast(suffixLen)
+        val primaryStem = primarySurface.dropLast(suffixLen)
+        val readingStem = reading.dropLast(suffixLen)
+
+        val lastWordInPrimary = primaryStem.takeLastWhile { it.isKanji() }
+        if (lastWordInPrimary.isEmpty()) return
+
+        val lastReadingWord = ReconversionHelper.findBestHeadwordBefore(readingStem, dictionary)
+        if (lastReadingWord.isEmpty()) return
+
+        val dictHits = dictionary?.findCandidates(lastReadingWord, "") ?: return
+        val basePrefix = primaryStem.dropLast(lastWordInPrimary.length)
+
+        for (hit in dictHits) {
+            if (hit.candidate != lastWordInPrimary) {
+                val expandedPhrase = basePrefix + hit.candidate + suffix
+                val newCand = Candidate(
+                    rawCandidate = reading,
+                    candidate = expandedPhrase,
+                    annotation = "AI"
+                )
+                candidateManager.addCandidateIfAbsent(newCand, showAnnotation)
+            }
+        }
+    }
+
+    private fun Char.isHiragana(): Boolean {
+        return this in '\u3041'..'\u309F'
+    }
+
+    private fun Char.isKanji(): Boolean {
+        return this in '\u4E00'..'\u9FFF' || this in '\u3400'..'\u4DBF'
     }
 
     /**
@@ -1568,7 +1606,7 @@ class SKKEngine(
         val entry = regInfo.entry.toString()
         if (entry.isNotEmpty()) {
             val key = regInfo.key + regInfo.okuriConsonant.orEmpty()
-            dictionary?.addEntry(key, entry, regInfo.okurigana)
+            dictionary?.addEntry(key, entry, regInfo.okurigana.orEmpty())
         }
 
         val parentRegInfo = registrationManager.peek()
@@ -1649,12 +1687,16 @@ class SKKEngine(
         commitTextSKK(finalCandidate, 1)
         reconversionHelper.clearPostConversion()
 
+        if (nagamochiEngine?.isEnabled == true) {
+            nagamochiCoordinator.commitText(finalCandidate.toString())
+        }
+
         val key = headword.toString() + okuriConsonant.orEmpty()
 
         // 動的に生成された候補（学習不要な候補）は辞書登録（学習）をスキップする
         if (enableLearning && !c.isDynamic) {
             logI("Learning: key=$key, cand=${c.rawCandidate}")
-            dictionary?.addEntry(key, c.rawCandidate, okurigana)
+            dictionary?.addEntry(key, c.rawCandidate, okurigana.orEmpty(), isRaw = true)
         } else {
             logI("Skip learning: enable=$enableLearning, dynamic=${c.isDynamic}")
         }
@@ -1700,7 +1742,7 @@ class SKKEngine(
         val key = headword.toString() + okuriConsonant.orEmpty()
 
         // 辞書から削除
-        dictionary?.removeEntry(key, c.rawCandidate, okurigana)
+        dictionary?.removeEntry(key, c.rawCandidate, okurigana.orEmpty())
 
         // リストから削除して UI を更新
         _candidateList.removeAt(currentCandidateIndex)

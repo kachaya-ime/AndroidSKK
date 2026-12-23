@@ -6,6 +6,8 @@ import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.util.Log
 import android.view.InputDevice
@@ -16,8 +18,14 @@ import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.preference.PreferenceManager
+import io.github.kachaya.keyboard.EmojiParser
 import io.github.kachaya.keyboard.InputEvent
 import io.github.kachaya.keyboard.PhysicalKeyBinding
+import io.github.kachaya.keyboard.ShortcutActionRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 
 /**
  * 入力メソッド（IME）のメインサービス実装です。
@@ -28,8 +36,9 @@ import io.github.kachaya.keyboard.PhysicalKeyBinding
  */
 class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceChangeListener {
 
+    private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
     val hardwareKeyDispatcher: HardwareKeyDispatcher = HardwareKeyDispatcher(this)
-    val tooltipStatusController: TooltipStatusController = TooltipStatusController(this)
 
     internal var engine: SKKEngine? = null
     internal var dictionary: Dictionary? = null
@@ -47,35 +56,17 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
     internal var startupMode: String = "japanese"
 
     private var isInputTypeNull: Boolean = false
-    internal var showStatusBarIcon: Boolean = true
     private var hasComposingText: Boolean = false
+    var isCursorInvisible: Boolean = false
+        private set
+    var needsTooltipUpdate: Boolean = false
+    var isRegistering: Boolean = false
 
-    /** スクリーン座標系でのキャレットの上端 Y 座標。 */
-    val cursorTop: Float
-        get() = tooltipStatusController.cursorTop
-
-    /** スクリーン座標系でのキャレットの下端 Y 座標。 */
-    val cursorBottom: Float
-        get() = tooltipStatusController.cursorBottom
-
-    val cursorHorizontal: Float
-        get() = tooltipStatusController.cursorHorizontal
-
-    /** カーソルが画面上で不可視状態かどうか。 */
-    val isCursorInvisible: Boolean
-        get() = tooltipStatusController.isCursorInvisible
-
-    var needsTooltipUpdate: Boolean
-        get() = tooltipStatusController.needsTooltipUpdate
-        set(value) {
-            tooltipStatusController.needsTooltipUpdate = value
-        }
-
-    var isRegistering: Boolean
-        get() = tooltipStatusController.isRegistering
-        set(value) {
-            tooltipStatusController.isRegistering = value
-        }
+    private val hideHandler = Handler(Looper.getMainLooper())
+    private val showTooltipRunnable = Runnable {
+        if (!needsTooltipUpdate) return@Runnable
+        performTooltipUpdate()
+    }
 
     /** 現在選択中の候補インデックス。 */
     var candidateIndex: Int
@@ -130,6 +121,15 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
     override fun onCreate() {
         logI("onCreate()")
         super.onCreate()
+
+        // SKK 専用アクション表示ラベルのオーバーライド登録
+        ShortcutActionRegistry.customActionLabels = mapOf(
+            "skk_kana_mode" to "SKKかなモード切り替え",
+            "skk_kanji_mode" to "SKK見出し語漢字モード切り替え"
+        )
+
+        // 絵文字データのバックグラウンド事前パース
+        EmojiParser.preloadAsync(this, serviceScope)
 
         setupDefaultPreferences(this)
 
@@ -204,7 +204,6 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
             logI("onStartInput: restarting session, preserving state.")
         }
 
-        updateStatusIcon()
         updateInputViewShown()
         if (!isInputTypeNull) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -267,11 +266,12 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
             InputConnection.CURSOR_UPDATE_IMMEDIATE or InputConnection.CURSOR_UPDATE_MONITOR
         )
 
-        tooltipStatusController.hideHandler.postDelayed(tooltipStatusController.showTooltipRunnable, 1000)
+        hideHandler.postDelayed(showTooltipRunnable, 1000)
     }
 
     override fun onDestroy() {
         logI("onDestroy()")
+        serviceScope.cancel()
         prefs?.unregisterOnSharedPreferenceChangeListener(this)
         dictionary?.close()
         super.onDestroy()
@@ -290,11 +290,19 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
 
     override fun onUpdateCursorAnchorInfo(cursorAnchorInfo: CursorAnchorInfo?) {
         super.onUpdateCursorAnchorInfo(cursorAnchorInfo)
-        tooltipStatusController.onUpdateCursorAnchorInfo(cursorAnchorInfo)
+        if (cursorAnchorInfo != null) {
+            val flags = cursorAnchorInfo.insertionMarkerFlags
+            isCursorInvisible = (flags and CursorAnchorInfo.FLAG_HAS_INVISIBLE_REGION) != 0 &&
+                    (flags and CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION) == 0
+        }
+        inputView?.updateCursorAnchorInfo(cursorAnchorInfo)
+        inputView?.updateCandidatePopupPosition()
+        performTooltipUpdate()
     }
 
     private fun resetCursorState() {
-        tooltipStatusController.resetCursorState()
+        isCursorInvisible = false
+        inputView?.updateCursorPosition(false)
     }
 
     internal fun getAnchorView(): View? {
@@ -328,9 +336,9 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
         tooltipPosition = sp.getString(PrefKeys.TOOLTIP_POSITION, "top") ?: "top"
         autoAsciiMode = sp.getBoolean(PrefKeys.AUTO_ASCII_MODE, false)
         startupMode = sp.getString(PrefKeys.STARTUP_MODE, "japanese") ?: "japanese"
-        showStatusBarIcon = sp.getBoolean(PrefKeys.SHOW_STATUS_BAR_ICON, true)
 
-        updateStatusIcon()
+        hardwareKeyDispatcher.hardwareKeyboardHandler.isSandSEnabled = sandS
+        hardwareKeyDispatcher.hardwareKeyboardHandler.reloadShortcuts(this, sp.getString("pref_key_shortcuts_json", null))
 
         dictionary?.apply {
             reloadUserDictionary()
@@ -504,38 +512,48 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
     }
 
     fun requestUIUpdate() {
-        updateStatusIcon()
-
         engine?.let { eng ->
-            inputView?.updateKeys(eng.currentTooltip.orEmpty(), getIconResourceId(eng.currentIcon))
+            inputView?.updateKeys(eng.currentTooltip.orEmpty(), 0)
         }
 
         needsTooltipUpdate = true
         performTooltipUpdate()
     }
 
-    private fun updateStatusIcon() {
-        tooltipStatusController.updateStatusIcon()
-    }
-
-    fun getIconResourceId(icon: SKKIcon?): Int =
-        tooltipStatusController.getIconResourceId(icon)
-
     fun dismissStatusUI() {
-        tooltipStatusController.dismissStatusUI()
+        needsTooltipUpdate = false
+        isRegistering = false
+        hideHandler.removeCallbacks(showTooltipRunnable)
+        inputView?.dismissTooltip()
+        inputView?.hideFloatingCandidates()
+        inputView?.hideStrokeHelp()
     }
 
     private fun performTooltipUpdate() {
-        tooltipStatusController.performTooltipUpdate()
+        if (!needsTooltipUpdate || isInputDisabled || isCursorInvisible) return
+        needsTooltipUpdate = false
+
+        if (tooltipDuration > 0) {
+            engine?.currentTooltip?.takeIf { it.isNotEmpty() }?.let(::showTooltipNow)
+        }
+    }
+
+    fun showTooltipNow(text: String) {
+        val duration = if (isRegistering) 0L else tooltipDuration.toLong()
+        inputView?.showTooltip(
+            message = text,
+            autoDismissDelayMs = if (duration > 0) duration else 3000L,
+            tooltipPosition = tooltipPosition
+        )
     }
 
     fun hideRegistrationPopup() {
-        tooltipStatusController.isRegistering = false
+        isRegistering = false
         hideFullWidthCandidatePopup()
     }
 
     fun hideFloatingCandidates() {
-        if (!tooltipStatusController.isRegistering) {
+        if (!isRegistering) {
             inputView?.hideFloatingCandidates()
         }
     }
@@ -568,9 +586,7 @@ class InputService : InputMethodService(), SharedPreferences.OnSharedPreferenceC
             PreferenceManager.setDefaultValues(context, R.xml.root_preferences, false)
             PreferenceManager.setDefaultValues(context, R.xml.preferences_display, false)
             PreferenceManager.setDefaultValues(context, io.github.kachaya.keyboard.R.xml.kb_preferences_physical_keyboard, false)
-            PreferenceManager.setDefaultValues(context, io.github.kachaya.keyboard.R.xml.kb_preferences_general, false)
-            PreferenceManager.setDefaultValues(context, io.github.kachaya.keyboard.R.xml.kb_preferences_candidate, false)
-            PreferenceManager.setDefaultValues(context, R.xml.preferences_screen_keyboard, false)
+            PreferenceManager.setDefaultValues(context, io.github.kachaya.keyboard.R.xml.kb_preferences_screen_keyboard, false)
         }
 
         fun getThemedContext(context: Context): Context = io.github.kachaya.keyboard.KeyboardThemeManager.getThemedContext(context)

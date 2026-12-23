@@ -1,4 +1,4 @@
-﻿package io.github.kachaya.skk
+package io.github.kachaya.skk
 
 import android.content.Intent
 import android.os.Bundle
@@ -89,7 +89,7 @@ class DictionaryTool : AppCompatActivity() {
                         .show()
                 } else {
                     val target = candidates[which]
-                    dictionary?.removeEntry(key, target.rawValue, target.okurigana)
+                    dictionary?.removeEntry(key, target.rawValue, target.okurigana.orEmpty())
                     Snackbar.make(view, "「${target.displayText}」を削除しました", Snackbar.LENGTH_SHORT).show()
                     refreshList()
                 }

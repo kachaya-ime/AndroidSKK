@@ -1,10 +1,12 @@
 ﻿package io.github.kachaya.skk
 
+import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import io.github.kachaya.keyboard.HardwareKeyboardHandler
 import io.github.kachaya.keyboard.InputEvent
+import io.github.kachaya.keyboard.KeyShortcutItem
 import io.github.kachaya.keyboard.KeyboardLayoutNiko
 import io.github.kachaya.keyboard.PhysicalKeyBinding
 import io.github.kachaya.keyboard.ShortcutAction
@@ -69,13 +71,6 @@ class HardwareKeyDispatcher(
         if (service.keyJapaneseMode?.matches(event) == true) {
             logI("keyJapaneseMode matched: keyCode=$keyCode")
             return InputEvent.Command(InputEvent.CommandType.TO_HIRAGANA_MODE)
-        }
-
-        // Shift ショートカットキー判定（SKK 独自ショートカット）
-        if (!event.isCtrlPressed && ((event.metaState and KeyEvent.META_SHIFT_ON) != 0 || event.isShiftPressed)) {
-            if (keyCode in SHIFT_SHORTCUT_KEYS && service.engine?.processShortcutKey(keyCode, true) == true) {
-                return InputEvent.Text("") // エンジン側で直接消費済み
-            }
         }
 
         return null
@@ -179,7 +174,10 @@ class HardwareKeyDispatcher(
                 if (action.isShift) {
                     service.sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
                 } else {
-                    service.engine?.handleEnter()
+                    val handled = service.engine?.handleEnter() ?: false
+                    if (!handled) {
+                        service.sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+                    }
                 }
             }
 
@@ -229,19 +227,15 @@ class HardwareKeyDispatcher(
 
             KeyAction.Reconvert -> service.engine?.reConversion()
 
-            KeyAction.SelectAll -> {
-                service.sendDownUpKeyEvents(KeyEvent.KEYCODE_A)
-            }
+            KeyAction.SelectAll -> handleSystemShortcut(KeyEvent.KEYCODE_A)
 
-            KeyAction.Undo -> service.engine?.handleCancel()
+            KeyAction.Undo -> handleSystemShortcut(KeyEvent.KEYCODE_Z)
 
-            KeyAction.Cut -> {
-                service.sendDownUpKeyEvents(KeyEvent.KEYCODE_X)
-            }
+            KeyAction.Cut -> handleSystemShortcut(KeyEvent.KEYCODE_X)
 
-            KeyAction.Copy -> {}
+            KeyAction.Copy -> handleSystemShortcut(KeyEvent.KEYCODE_C)
 
-            KeyAction.Paste -> {}
+            KeyAction.Paste -> handleSystemShortcut(KeyEvent.KEYCODE_V)
 
             is KeyAction.MoveLeft -> handleDpad(KeyEvent.KEYCODE_DPAD_LEFT)
             is KeyAction.MoveRight -> handleDpad(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -289,7 +283,7 @@ class HardwareKeyDispatcher(
             is InputEvent.FunctionalKey -> {
                 val action = when (event.keyCode) {
                     KeyEvent.KEYCODE_DEL -> KeyAction.Backspace
-                    KeyEvent.KEYCODE_ENTER -> KeyAction.Commit(false)
+                    KeyEvent.KEYCODE_ENTER -> KeyAction.Commit(event.isShifted)
                     KeyEvent.KEYCODE_TAB -> KeyAction.Tab(event.isShifted)
                     KeyEvent.KEYCODE_ESCAPE -> KeyAction.Escape
                     KeyEvent.KEYCODE_DPAD_UP -> KeyAction.MoveUp()
@@ -325,10 +319,26 @@ class HardwareKeyDispatcher(
                     InputEvent.CommandType.NIKO_TOGGLE -> executeAction(KeyAction.NikoToggle)
                     InputEvent.CommandType.NIKO_TOGGLE_LANG -> executeAction(KeyAction.NikoToggleLanguageMode)
                     InputEvent.CommandType.COMMIT_KATAKANA -> executeAction(KeyAction.CommitKatakana)
+                    InputEvent.CommandType.COMMIT_HIRAGANA -> executeAction(KeyAction.CommitHiragana)
+                    InputEvent.CommandType.COMMIT_HANKAKU_KATAKANA -> executeAction(KeyAction.CommitHankakuKatakana)
+                    InputEvent.CommandType.COMMIT_ZENKAKU_ALPHA -> executeAction(KeyAction.CommitZenkakuAlphanumeric)
+                    InputEvent.CommandType.COMMIT_HANKAKU_ALPHA -> executeAction(KeyAction.CommitHankakuAlphanumeric)
                     InputEvent.CommandType.DELETE_FORWARD -> executeAction(KeyAction.DeleteForward)
                     InputEvent.CommandType.DELETE_SELECTED_CANDIDATE -> executeAction(KeyAction.DeleteSelectedCandidate)
                     InputEvent.CommandType.FULL_WIDTH_SPACE -> executeAction(KeyAction.FullWidthSpace)
                     InputEvent.CommandType.RECONVERT -> executeAction(KeyAction.Reconvert)
+                    InputEvent.CommandType.CLAUSE_SHRINK -> executeAction(KeyAction.MoveLeft(isShift = true))
+                    InputEvent.CommandType.CLAUSE_EXTEND -> executeAction(KeyAction.MoveRight(isShift = true))
+                    InputEvent.CommandType.PREV_CLAUSE -> executeAction(KeyAction.MoveLeft())
+                    InputEvent.CommandType.NEXT_CLAUSE -> executeAction(KeyAction.MoveRight())
+                    InputEvent.CommandType.PREV_CANDIDATE -> executeAction(KeyAction.MoveUp())
+                    InputEvent.CommandType.NEXT_CANDIDATE -> executeAction(KeyAction.MoveDown())
+                    InputEvent.CommandType.COMMIT_CANDIDATE -> executeAction(KeyAction.Commit())
+                    InputEvent.CommandType.SELECT_ALL -> executeAction(KeyAction.SelectAll)
+                    InputEvent.CommandType.UNDO -> executeAction(KeyAction.Undo)
+                    InputEvent.CommandType.CUT -> executeAction(KeyAction.Cut)
+                    InputEvent.CommandType.COPY -> executeAction(KeyAction.Copy)
+                    InputEvent.CommandType.PASTE -> executeAction(KeyAction.Paste)
                 }
             }
         }
@@ -342,13 +352,19 @@ class HardwareKeyDispatcher(
 
     internal fun handleBackspace() {
         if (!service.isInputDisabled) {
-            service.engine?.handleBackspace()
+            val handled = service.engine?.handleBackspace() ?: false
+            if (!handled) {
+                service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            }
         }
     }
 
     internal fun handleEnter() {
         if (!service.isInputDisabled) {
-            service.engine?.handleEnter()
+            val handled = service.engine?.handleEnter() ?: false
+            if (!handled) {
+                service.sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+            }
         }
     }
 
@@ -370,10 +386,29 @@ class HardwareKeyDispatcher(
         }
     }
 
+    /**
+     * システム標準ショートカット（Ctrl+A, Z, X, C, V 等）をエディタ（システム）に送信します。
+     * 未確定文字列がある状態（入力中・変換中）では誤動作防止のため無視（ブロック）します。
+     */
+    private fun handleSystemShortcut(keyCode: Int): Boolean {
+        val engine = service.engine
+        val isComposing = engine?.isComposing == true || engine?.state != SKKState.Direct
+        if (isComposing) {
+            // 入力中・変換中はシステム標準ショートカットを無視して安全に消費
+            return true
+        }
+
+        val ic = service.currentInputConnection ?: return false
+        val now = SystemClock.uptimeMillis()
+        val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, meta))
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta))
+        return true
+    }
+
     internal fun handleCtrlKey(keyCode: Int): Boolean {
         if (service.isInputDisabled) return false
-        val charStr = getCharFromKeyCode(keyCode) ?: return false
-        val unicode = charStr.lowercase()[0].code
+        val charStr = HardwareKeyboardHandler.getCharFromKeyCode(keyCode) ?: return false
         val now = SystemClock.uptimeMillis()
         val event = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, KeyEvent.META_CTRL_ON)
         val interceptEvent = resolveCustomEvent(event)
@@ -381,27 +416,44 @@ class HardwareKeyDispatcher(
             dispatchEvent(interceptEvent)
             return true
         }
-        service.engine?.processKey(unicode)
+
+        val shortcuts = KeyShortcutItem.fromJsonString(
+            service.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                .getString("pref_key_shortcuts_json", null),
+            service
+        )
+        val charKey = charStr.lowercase()
+        val matchedShortcut = shortcuts.firstOrNull { it.shortcutKey == charKey }
+        if (matchedShortcut != null) {
+            val shortcutAction = ShortcutAction.fromId(matchedShortcut.actionId)
+            when (shortcutAction) {
+                ShortcutAction.SELECT_ALL -> return handleSystemShortcut(KeyEvent.KEYCODE_A)
+                ShortcutAction.UNDO -> return handleSystemShortcut(KeyEvent.KEYCODE_Z)
+                ShortcutAction.CUT -> return handleSystemShortcut(KeyEvent.KEYCODE_X)
+                ShortcutAction.COPY -> return handleSystemShortcut(KeyEvent.KEYCODE_C)
+                ShortcutAction.PASTE -> return handleSystemShortcut(KeyEvent.KEYCODE_V)
+                ShortcutAction.NONE -> {
+                    // 未割当の場合は未入力時のみシステムへ透過
+                    return handleSystemShortcut(keyCode)
+                }
+                else -> {
+                    Log.i("HardwareKeyDispatcher", "Matched shortcut action: ${shortcutAction.id} for key $charKey")
+                    val handled = service.engine?.processShortcutAction(shortcutAction) ?: false
+                    if (handled) return true
+                }
+            }
+        }
+
+        // 予約・システムキー
+        when (keyCode) {
+            KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_Z, KeyEvent.KEYCODE_X,
+            KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_V, KeyEvent.KEYCODE_Y -> {
+                return handleSystemShortcut(keyCode)
+            }
+        }
+
+        // エンジンやショートカットで処理されなかった Ctrl キーは文字入力せず消費（無効化）
         return true
     }
-
-    private fun getCharFromKeyCode(keyCode: Int): String? = when (keyCode) {
-        in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> ('a' + (keyCode - KeyEvent.KEYCODE_A)).toString()
-        KeyEvent.KEYCODE_LEFT_BRACKET -> "["
-        KeyEvent.KEYCODE_RIGHT_BRACKET -> "]"
-        KeyEvent.KEYCODE_BACKSLASH -> "\\"
-        KeyEvent.KEYCODE_SLASH -> "/"
-        KeyEvent.KEYCODE_COMMA -> ","
-        KeyEvent.KEYCODE_PERIOD -> "."
-        else -> null
-    }
-
-    companion object {
-        private val SHIFT_SHORTCUT_KEYS = setOf(
-            KeyEvent.KEYCODE_SPACE,
-            KeyEvent.KEYCODE_ENTER,
-            KeyEvent.KEYCODE_TAB,
-            KeyEvent.KEYCODE_DEL
-        )
-    }
 }
+

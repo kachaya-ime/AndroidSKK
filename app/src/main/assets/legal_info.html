@@ -122,15 +122,14 @@ limitations under the License.</code></pre>
     </ul>
 
     <h3>llama.cpp</h3>
-    <p>本ソフトウェアは、Zenz AI かな漢字変換（オンデバイス LLM 推論）のバックエンドエンジンとして miwa 氏 (ensan-hcl) によるパッチ版 llama.cpp を使用しています。</p>
+    <p>本ソフトウェアは、Nagamochi AI かな漢字変換（オンデバイス AI/RWKV-7 推論）のバックエンドエンジンとして ggml-org/llama.cpp を使用しています。</p>
     <ul>
-        <li><strong>リポジトリ</strong>: <a href="https://github.com/ensan-hcl/llama.cpp">https://github.com/ensan-hcl/llama.cpp</a> (本家: <a href="https://github.com/ggerganov/llama.cpp">ggerganov/llama.cpp</a>)</li>
-        <li><strong>開発・パッチ提供</strong>: miwa 氏 (ensan-hcl) / Georgi Gerganov and contributors</li>
+        <li><strong>リポジトリ</strong>: <a href="https://github.com/ggml-org/llama.cpp">https://github.com/ggml-org/llama.cpp</a></li>
         <li><strong>ライセンス</strong>: MIT License</li>
     </ul>
     <pre><code>MIT License
 
-Copyright (c) 2023-2024 Georgi Gerganov
+Copyright (c) 2023-2025 Georgi Gerganov and contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -150,11 +149,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.</code></pre>
 
-    <h3>Zenz AI かな漢字変換モデル</h3>
-    <p>本ソフトウェアのオンデバイス LLM 変換機能には、miwa 氏 (ensan-hcl) により開発・公開されている日本語かな漢字変換モデル Zenz を使用しています。</p>
+    <h3>Nagamochi AI (RWKV-7) かな漢字変換モデル</h3>
+    <p>本ソフトウェアのオンデバイス AI 変換機能には、Miwa-Keita 氏 (ensan-hcl) により開発・公開されている日本語かな漢字変換モデル nagamochi-v1-stage2 (model-Q5_K_M.gguf) を使用しています。</p>
     <ul>
-        <li><strong>リポジトリ</strong>: <a href="https://huggingface.co/ensan-hcl/Zenz-v3.2">https://huggingface.co/ensan-hcl/Zenz-v3.2</a></li>
-        <li><strong>開発者</strong>: miwa 氏 (ensan-hcl)</li>
+        <li><strong>リポジトリ</strong>: <a href="https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2">https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2</a></li>
+        <li><strong>開発者</strong>: Miwa-Keita 氏 (ensan-hcl)</li>
         <li><strong>ライセンス</strong>: Apache License, Version 2.0</li>
     </ul>
 

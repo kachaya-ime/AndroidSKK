@@ -4,9 +4,9 @@
     >
     <SwitchPreference
         android:defaultValue="true"
-        android:key="zenz_enabled"
-        android:summary="後から変換（Ctrl-L/Ctrl-R）で Zenz AI かな漢字変換エンジン（LLM）を使用します"
-        android:title="Zenz AI 変換を有効にする"
+        android:key="nagamochi_enabled"
+        android:summary="後から変換（Ctrl-R）で Nagamochi AI (RWKV-7) かな漢字変換エンジンを使用します"
+        android:title="Nagamochi AI 変換を有効にする"
         />
 
     <PreferenceCategory
@@ -18,15 +18,15 @@
             android:dialogMessage="推論に使用するCPUスレッド数を設定します（デフォルト: 4）"
             android:dialogTitle="CPUスレッド数"
             android:inputType="number"
-            android:key="zenz_threads"
+            android:key="nagamochi_threads"
             android:title="CPUスレッド数"
             />
         <EditTextPreference
             android:defaultValue="512"
-            android:dialogMessage="LLMが処理できる最大コンテキスト長（トークン数）を設定します（デフォルト: 512）"
+            android:dialogMessage="処理できる最大コンテキスト長（トークン数）を設定します（デフォルト: 512）"
             android:dialogTitle="コンテキストサイズ (Context Size)"
             android:inputType="number"
-            android:key="zenz_ctx_size"
+            android:key="nagamochi_ctx_size"
             android:title="コンテキストサイズ (ctx_size)"
             />
     </PreferenceCategory>
@@ -40,20 +40,20 @@
             android:dialogMessage="1回の変換処理でAIが生成する最大トークン数を設定します（デフォルト: 16）"
             android:dialogTitle="最大生成トークン数"
             android:inputType="number"
-            android:key="zenz_max_tokens"
+            android:key="nagamochi_max_tokens"
             android:title="最大生成トークン数"
             />
         <EditTextPreference
             android:defaultValue="3"
-            android:dialogMessage="ブランチサンプリングで同時に探索・取得する候補数を設定します（デフォルト: 3）"
-            android:dialogTitle="最大分岐候補数"
+            android:dialogMessage="同時生成・取得する候補数を設定します（デフォルト: 3）"
+            android:dialogTitle="最大候補数"
             android:inputType="number"
-            android:key="zenz_max_candidates"
-            android:title="最大分岐候補数"
+            android:key="nagamochi_max_candidates"
+            android:title="最大候補数"
             />
         <SwitchPreference
             android:defaultValue="false"
-            android:key="zenz_use_context"
+            android:key="nagamochi_use_context"
             android:summary="カーソル手前の文章をAIに渡し、文脈に合った適切な候補を生成します"
             android:title="左文脈（Left Context）を使用"
             />
@@ -68,7 +68,7 @@
             android:dialogMessage="0.0で最も確実で安定した変換を行います。値を大きくするとアドリブ感・多様性が上がりますが不自然になるリスクがあります。（デフォルト: 0.0）"
             android:dialogTitle="Temperature (温度)"
             android:inputType="numberDecimal"
-            android:key="zenz_temperature"
+            android:key="nagamochi_temperature"
             android:title="Temperature (温度)"
             />
         <EditTextPreference
@@ -76,7 +76,7 @@
             android:dialogMessage="確率が高い順に累積上位N%（0.90=90%）の単語だけに絞り込み、あり得ない不自然な単語を除外します。（デフォルト: 0.90）"
             android:dialogTitle="Top-P"
             android:inputType="numberDecimal"
-            android:key="zenz_top_p"
+            android:key="nagamochi_top_p"
             android:title="Top-P"
             />
         <EditTextPreference
@@ -84,7 +84,7 @@
             android:dialogMessage="確率が高い順に上位N件の単語候補だけに選択肢を絞り込みます。（デフォルト: 50）"
             android:dialogTitle="Top-K"
             android:inputType="number"
-            android:key="zenz_top_k"
+            android:key="nagamochi_top_k"
             android:title="Top-K"
             />
     </PreferenceCategory>

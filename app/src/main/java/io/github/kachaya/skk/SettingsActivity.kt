@@ -49,9 +49,6 @@ class SettingsActivity : AppCompatActivity(),
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        PhysicalKeyboardSettingsFragment.onShortcutCustomizerClick = { context ->
-            context.startActivity(Intent(context, ShortcutActivity::class.java))
-        }
         setContentView(R.layout.settings_activity)
         if (savedInstanceState == null) {
             supportFragmentManager
@@ -165,23 +162,6 @@ class SettingsActivity : AppCompatActivity(),
     }
 
     /**
-     * 画面キーボード設定サブ画面のフラグメントクラスです。
-     */
-    class KeyboardSettingsFragment : PreferenceFragmentCompat() {
-        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            addPreferencesFromResource(io.github.kachaya.keyboard.R.xml.kb_preferences_general)
-            addPreferencesFromResource(R.xml.preferences_screen_keyboard)
-
-            KeyboardLayoutPreferenceHelper.setupKeyboardSettingsScreen(
-                fragment = this,
-                keyboardTypeKey = PrefKeys.KEYBOARD_TYPE,
-                defaultLayoutId = PrefKeys.KEYBOARD_TYPE_QWERTY,
-                availableProviders = KeyboardLayoutRegistry.userSelectableProviders
-            )
-        }
-    }
-
-    /**
      * 辞書・学習設定サブ画面のフラグメントクラスです。
      */
     class DictionarySettingsFragment : PreferenceFragmentCompat() {
@@ -191,19 +171,19 @@ class SettingsActivity : AppCompatActivity(),
     }
 
     /**
-     * Zenz AI 変換設定サブ画面のフラグメントクラスです。
+     * Nagamochi AI (RWKV-7) 変換設定サブ画面のフラグメントクラスです。
      */
-    class ZenzSettingsFragment : PreferenceFragmentCompat() {
+    class NagamochiSettingsFragment : PreferenceFragmentCompat() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            setPreferencesFromResource(R.xml.preferences_zenz, rootKey)
+            setPreferencesFromResource(R.xml.preferences_nagamochi, rootKey)
 
-            bindSummaryWithDescription("zenz_temperature", "出力のランダム性（0.0で確定・安定）", "0.0")
-            bindSummaryWithDescription("zenz_top_p", "累積確率による候補絞り込み（上位N%）", "0.90")
-            bindSummaryWithDescription("zenz_top_k", "件数による候補絞り込み（上位N件）", "50")
-            bindSummaryWithDescription("zenz_threads", "推論に使用するCPUスレッド数", "4")
-            bindSummaryWithDescription("zenz_ctx_size", "LLMのコンテキストウィンドウサイズ", "512")
-            bindSummaryWithDescription("zenz_max_tokens", "1回の変換で生成する最大トークン数", "16")
-            bindSummaryWithDescription("zenz_max_candidates", "ブランチサンプリングで取得する候補数", "3")
+            bindSummaryWithDescription("nagamochi_temperature", "出力のランダム性（0.0で確定・安定）", "0.0")
+            bindSummaryWithDescription("nagamochi_top_p", "累積確率による候補絞り込み（上位N%）", "0.90")
+            bindSummaryWithDescription("nagamochi_top_k", "件数による候補絞り込み（上位N件）", "50")
+            bindSummaryWithDescription("nagamochi_threads", "推論に使用するCPUスレッド数", "4")
+            bindSummaryWithDescription("nagamochi_ctx_size", "LLMのコンテキストウィンドウサイズ", "512")
+            bindSummaryWithDescription("nagamochi_max_tokens", "1回の変換で生成する最大トークン数", "16")
+            bindSummaryWithDescription("nagamochi_max_candidates", "取得する候補数", "3")
         }
 
         private fun bindSummaryWithDescription(key: String, description: String, defaultValue: String) {

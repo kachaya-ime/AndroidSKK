@@ -18,7 +18,6 @@ object PrefKeys {
     const val S_AND_S = "s_and_s"
     const val AUTO_ASCII_MODE = "auto_ascii_mode"
     const val STARTUP_MODE = "startup_mode"
-    const val SHOW_STATUS_BAR_ICON = "show_status_bar_icon"
     const val TOOLTIP_DURATION_SEC = "tooltip_duration_sec"
     const val TOOLTIP_POSITION = "tooltip_position"
 

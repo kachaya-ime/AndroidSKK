@@ -33,7 +33,7 @@
         android:key="pref_keyboard"
         android:summary="キーボード種別・高さ、キー配列カスタマイズ、候補表示など"
         android:title="画面キーボード設定"
-        app:fragment="io.github.kachaya.skk.SettingsActivity$KeyboardSettingsFragment"
+        app:fragment="io.github.kachaya.keyboard.KeyboardSettingsFragment"
         />
 
     <Preference
@@ -44,10 +44,17 @@
         />
 
     <Preference
-        android:key="pref_zenz"
+        android:key="pref_nagamochi"
         android:summary="モデルパス、スレッド数、生成・サンプリングパラメータなど"
-        android:title="Zenz AI 変換設定"
-        app:fragment="io.github.kachaya.skk.SettingsActivity$ZenzSettingsFragment"
+        android:title="Nagamochi AI (RWKV-7) 変換設定"
+        app:fragment="io.github.kachaya.skk.SettingsActivity$NagamochiSettingsFragment"
+        />
+
+    <Preference
+        android:key="pref_nagamochi_learning"
+        android:summary="学習内容の確認、バックアップ・復元、初期化"
+        android:title="Nagamochi AI 学習内容のメンテナンス"
+        app:fragment="io.github.kachaya.skk.NagamochiLearningFragment"
         />
 
 

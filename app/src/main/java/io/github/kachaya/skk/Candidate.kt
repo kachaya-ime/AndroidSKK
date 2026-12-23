@@ -31,7 +31,7 @@ class Candidate {
      *
      * @param rawCandidate 元の読みまたはキー
      * @param candidate    表示・確定用の表記文字列
-     * @param annotation   候補の注釈（例: "Zenz AI"）
+     * @param annotation   候補の注釈（例: "Nagamochi AI"）
      */
     constructor(rawCandidate: String, candidate: String, annotation: String?) {
         this.rawCandidate = rawCandidate
@@ -304,8 +304,16 @@ class CandidateManager {
      * @param initialIndex 初期選択インデックス
      */
     fun setCandidates(list: List<Candidate>, initialIndex: Int = 0) {
+        // 表記が同じ候補は、注釈ありを残して注釈なしを除外する（先に出現した位置を維持）
+        val filtered = LinkedHashMap<String, Candidate>()
+        for (c in list) {
+            val existing = filtered[c.candidate]
+            if (existing == null || (existing.annotation.isNullOrEmpty() && !c.annotation.isNullOrEmpty())) {
+                filtered[c.candidate] = c
+            }
+        }
         _candidateList.clear()
-        _candidateList.addAll(list)
+        _candidateList.addAll(filtered.values)
         currentCandidateIndex = if (_candidateList.isNotEmpty()) {
             initialIndex.coerceIn(0, _candidateList.size - 1)
         } else {
@@ -321,12 +329,33 @@ class CandidateManager {
      * @return 追加された場合は true
      */
     @Synchronized
-    fun addCandidateIfAbsent(candidate: Candidate, showAnnotation: Boolean): Boolean {
-        val key = getCandidateDisplayKey(candidate, showAnnotation)
-        if (_candidateList.any { getCandidateDisplayKey(it, showAnnotation) == key }) {
+    fun addCandidateIfAbsent(candidate: Candidate, showAnnotation: Boolean, atFront: Boolean = false): Boolean {
+        val existingIndex = _candidateList.indexOfFirst { it.candidate == candidate.candidate }
+        if (existingIndex >= 0) {
+            val existing = _candidateList[existingIndex]
+            val existingHasAnno = !existing.annotation.isNullOrEmpty()
+            val newHasAnno = !candidate.annotation.isNullOrEmpty()
+
+            if (!existingHasAnno && newHasAnno) {
+                _candidateList[existingIndex] = candidate
+                if (atFront && existingIndex > 0) {
+                    _candidateList.removeAt(existingIndex)
+                    _candidateList.add(0, candidate)
+                }
+                return true
+            }
+            if (atFront && existingIndex > 0) {
+                _candidateList.removeAt(existingIndex)
+                _candidateList.add(0, candidate)
+                return true
+            }
             return false
         }
-        _candidateList.add(candidate)
+        if (atFront) {
+            _candidateList.add(0, candidate)
+        } else {
+            _candidateList.add(candidate)
+        }
         return true
     }
 

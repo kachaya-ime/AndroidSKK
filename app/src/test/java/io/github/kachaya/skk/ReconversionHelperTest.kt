@@ -19,16 +19,6 @@ class ReconversionHelperTest {
     }
 
     @Test
-    fun testExtractHiraganaAfterCursor() {
-        assertEquals("あいう", ReconversionHelper.extractHiraganaAfterCursor("あいうabc"))
-        assertEquals("あいうえお", ReconversionHelper.extractHiraganaAfterCursor("あいうえお"))
-        assertEquals("さしす", ReconversionHelper.extractHiraganaAfterCursor("さしす漢字"))
-        assertEquals("", ReconversionHelper.extractHiraganaAfterCursor("xyz"))
-        assertEquals("", ReconversionHelper.extractHiraganaAfterCursor(null))
-        assertEquals("", ReconversionHelper.extractHiraganaAfterCursor(""))
-    }
-
-    @Test
     fun testRecordAndClearPostConversion() {
         val helper = ReconversionHelper()
         assertNull(helper.postConversionOriginalText)

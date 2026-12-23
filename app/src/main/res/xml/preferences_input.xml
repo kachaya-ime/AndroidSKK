@@ -4,8 +4,8 @@
     >
     <ListPreference
         android:defaultValue="japanese"
-        android:entries="@array/startup_modes"
-        android:entryValues="@array/startup_mode_values"
+        android:entries="@array/kb_startup_modes"
+        android:entryValues="@array/kb_startup_mode_values"
         android:key="startup_mode"
         android:title="起動時の入力モード"
         app:useSimpleSummaryProvider="true"

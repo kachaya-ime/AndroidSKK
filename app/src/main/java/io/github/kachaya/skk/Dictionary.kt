@@ -171,13 +171,48 @@ class Dictionary(context: Context) {
         return list
     }
 
+    private fun parseDictionaryValue(value: String): DictionaryEntry {
+        val content = if (value.startsWith('/')) value.substring(1) else value
+
+        val cd = mutableListOf<String>()
+        for (str in PAT_SLASH.split(content)) {
+            if (str.isEmpty() || str.startsWith("[")) break
+            cd.add(str)
+        }
+
+        val okr = mutableListOf<MutableList<String>>()
+        if (value.contains("[") && value.contains("]")) {
+            val bracketParts = PAT_BRACKETS.split(value)
+            for (i in 1 until bracketParts.size) {
+                if (bracketParts[i] == "/") continue
+                val tmpOkr = PAT_SLASH.split(bracketParts[i]).filterTo(mutableListOf()) { it.isNotEmpty() }
+                if (tmpOkr.isNotEmpty()) {
+                    okr.add(tmpOkr)
+                }
+            }
+        }
+        return DictionaryEntry(cd, okr)
+    }
+
+    /**
+     * 指定された SQLite DB から、指定された見出し語に対応する DictionaryEntry を読み込み、構造化します。
+     */
+    private fun getDictionaryEntry(db: SQLiteDatabase?, key: String): DictionaryEntry? {
+        val value = findValue(db, key)
+        if (value != null) {
+            logI("getDictionaryEntry: found entry for key='$key' -> value snippet='${value.take(100)}'")
+        }
+        val entry = value?.let { parseDictionaryValue(it) } ?: return null
+        return entry
+    }
+
+
     /**
      * 指定された SQLite DB から、指定された見出し語に対応する候補群（生データ）を抽出します。
      */
     private fun getCandidatesFromDb(key: String, db: SQLiteDatabase?): Array<String>? {
-        val value = findValue(db, key) ?: return null
-        val content = if (value.startsWith('/')) value.substring(1) else value
-        return PAT_SLASH.split(content)
+        val entry = getDictionaryEntry(db, key) ?: return null
+        return (entry.candidates + entry.okuriBlocks.flatten()).toTypedArray()
     }
 
     /**
@@ -187,10 +222,10 @@ class Dictionary(context: Context) {
      * 検索結果は、ユーザー辞書の学習内容（直近に選択されたもの）が優先的に先頭に配置されます。
      *
      * @param key       見出し語（"かな" または "漢字"）
-     * @param okurigana 送り仮名。送りなし変換の場合は null。
+     * @param okurigana 送り仮名。送りなし変換の場合は長さ 0 の文字列。
      * @return 候補オブジェクト [Candidate] のリスト。見つからない場合は空のリスト。
      */
-    fun findCandidates(key: String, okurigana: String?): List<Candidate> {
+    fun findCandidates(key: String, okurigana: String): List<Candidate> {
         val nums = mutableListOf<String>()
         var searchKey = key
 
@@ -210,53 +245,54 @@ class Dictionary(context: Context) {
         val lowerSearchKey = searchKey.lowercase(Locale.ENGLISH)
 
         logI(
-            "findCandidates: key='$key', searchKey='$searchKey', okurigana=$okurigana, " +
+            "findCandidates START: key='$key', searchKey='$searchKey', okurigana=$okurigana, " +
                     "mainOpen=${mainDictDb?.isOpen}, importedOpen=${importedDictDb?.isOpen}, userOpen=${userDictDb?.isOpen}"
         )
 
-        // 1. インポート辞書の検索
-        var cands2 = getCandidatesFromDb(searchKey, importedDictDb)
-        if (cands2 == null && searchKey != lowerSearchKey) {
-            cands2 = getCandidatesFromDb(lowerSearchKey, importedDictDb)
-        }
-        cands2?.forEach { c ->
-            if (c.isNotEmpty() && set1.add(c)) {
-                list1.add(c)
+        fun searchDb(dbName: String, db: SQLiteDatabase?, queryKey: String) {
+            if (db == null || !db.isOpen) {
+                logI("searchDb[$dbName]: db is null or closed for queryKey='$queryKey'")
+                return
             }
+            // Java 版同様、送り仮名による絞り込みは行わず送りなし候補をすべて採用する
+            getDictionaryEntry(db, queryKey)?.candidates?.forEach { c ->
+                if (c.isNotEmpty() && set1.add(c)) list1.add(c)
+            }
+        }
+
+        // 1. インポート辞書の検索
+        searchDb("importedDict", importedDictDb, searchKey)
+        if (searchKey != lowerSearchKey) {
+            searchDb("importedDict", importedDictDb, lowerSearchKey)
         }
 
         // 2. システム辞書の検索
-        var cands1 = getCandidatesFromDb(searchKey, mainDictDb)
-        if (cands1 == null && searchKey != lowerSearchKey) {
-            cands1 = getCandidatesFromDb(lowerSearchKey, mainDictDb)
-        }
-        cands1?.forEach { c ->
-            if (c.isNotEmpty() && set1.add(c)) {
-                list1.add(c)
-            }
+        searchDb("mainDict", mainDictDb, searchKey)
+        if (searchKey != lowerSearchKey) {
+            searchDb("mainDict", mainDictDb, lowerSearchKey)
         }
 
-        // 3. ユーザー辞書の検索
-        var entry = getUserDictEntry(searchKey)
+        // 3. ユーザー辞書の検索（学習内容は後段で先頭へ優先反映）
+        var entry = getDictionaryEntry(userDictDb, searchKey)
         if (entry == null && searchKey != lowerSearchKey) {
-            entry = getUserDictEntry(lowerSearchKey)
+            entry = getDictionaryEntry(userDictDb, lowerSearchKey)
         }
-        val list2 = entry?.candidates
+        val userCands = entry?.candidates
         val userCandsSet = hashSetOf<String>()
 
         logI(
-            "findCandidates hits: imported=${cands2?.size ?: 0}, " +
-                    "main=${cands1?.size ?: 0}, user=${list2?.size ?: 0}"
+            "findCandidates hits: totalCands=${list1.size}, user=${userCands?.size ?: 0} (userCands=$userCands)"
         )
 
-        if (list1.isEmpty() && list2 == null) {
+        if (list1.isEmpty() && userCands == null) {
+            logI("findCandidates END: key='$key', okurigana=$okurigana -> result count = 0 (no hits)")
             return emptyList()
         }
 
         // 学習内容（ユーザー辞書）の優先反映
-        if (list2 != null && entry != null) {
+        if (userCands != null && entry != null) {
             var idx = 0
-            for (s in list2) {
+            for (s in userCands) {
                 if (validateForOkuri(okurigana, s, entry)) {
                     userCandsSet.add(s)
                     list1.remove(s)
@@ -266,10 +302,11 @@ class Dictionary(context: Context) {
         }
 
         if (list1.isEmpty()) {
+            logI("findCandidates END: key='$key', okurigana=$okurigana -> result count = 0 (list1 empty after user cands)")
             return emptyList()
         }
 
-        return list1.map { rawCand ->
+        val resultCandidates = list1.map { rawCand ->
             val template: String
             val annotation: String?
             if (rawCand.startsWith("(concat \"") && rawCand.endsWith("\")")) {
@@ -296,6 +333,12 @@ class Dictionary(context: Context) {
             }
             Candidate(rawCand, template, annotation, nums, userCandsSet.contains(rawCand))
         }
+
+        logI(
+            "findCandidates END: key='$key', okurigana=$okurigana, resultCount=${resultCandidates.size}, " +
+                    "results=${resultCandidates.map { "${it.candidate}(ann=${it.annotation})" }}"
+        )
+        return resultCandidates
     }
 
     /**
@@ -307,16 +350,16 @@ class Dictionary(context: Context) {
     fun findSuggestions(key: String): List<String> {
         val set = linkedSetOf<String>()
         val lowerKey = key.lowercase(Locale.ENGLISH)
-        mainDictDb?.let { mainDict ->
-            set.addAll(findKeys(key, mainDict))
-            if (key != lowerKey) {
-                set.addAll(findKeys(lowerKey, mainDict))
-            }
-        }
         importedDictDb?.let { importedDict ->
             set.addAll(findKeys(key, importedDict))
             if (key != lowerKey) {
                 set.addAll(findKeys(lowerKey, importedDict))
+            }
+        }
+        mainDictDb?.let { mainDict ->
+            set.addAll(findKeys(key, mainDict))
+            if (key != lowerKey) {
+                set.addAll(findKeys(lowerKey, mainDict))
             }
         }
         val list = ArrayList(set)
@@ -394,32 +437,7 @@ class Dictionary(context: Context) {
         val okuriBlocks: MutableList<MutableList<String>>
     )
 
-    /**
-     * ユーザー辞書から指定された見出し語に対応するエントリを読み込み、構造化します。
-     */
-    private fun getUserDictEntry(key: String): DictionaryEntry? {
-        val value = findValue(userDictDb, key) ?: return null
-        val content = if (value.startsWith('/')) value.substring(1) else value
 
-        val cd = mutableListOf<String>()
-        for (str in PAT_SLASH.split(content)) {
-            if (str.isEmpty() || str.startsWith("[")) break
-            cd.add(str)
-        }
-
-        val okr = mutableListOf<MutableList<String>>()
-        if (value.contains("[") && value.contains("]")) {
-            val bracketParts = PAT_BRACKETS.split(value)
-            for (i in 1 until bracketParts.size) {
-                if (bracketParts[i] == "/") continue
-                val tmpOkr = PAT_SLASH.split(bracketParts[i]).filterTo(mutableListOf()) { it.isNotEmpty() }
-                if (tmpOkr.isNotEmpty()) {
-                    okr.add(tmpOkr)
-                }
-            }
-        }
-        return DictionaryEntry(cd, okr)
-    }
 
     /**
      * ユーザー辞書の全内容を、SKK 辞書形式（Lisp 互換）の文字列リストとして一括エクスポートします。
@@ -593,9 +611,9 @@ class Dictionary(context: Context) {
      *
      * @param key    見出し語キー
      * @param valStr 確定された候補の生データ
-     * @param okuri  送り仮名。存在しない場合は null。
+     * @param okuri  送り仮名。存在しない場合は長さ 0 の文字列。
      */
-    fun addEntry(key: String, valStr: String, okuri: String?) {
+    fun addEntry(key: String, valStr: String, okuri: String, isRaw: Boolean = false) {
         val db = userDictDb
         if (db == null || !db.isOpen) {
             Log.e(TAG, "User dictionary is not available for addEntry")
@@ -604,14 +622,14 @@ class Dictionary(context: Context) {
         logI("addEntry: key=$key, val=$valStr, okuri=$okuri")
 
         oldKey = key
-        val escapedVal = escape(valStr)!!
-        val entry = getUserDictEntry(key)
+        val escapedVal = if (isRaw) valStr else escape(valStr)!!
+        val entry = getDictionaryEntry(userDictDb, key)
 
         val newVal = if (entry == null) {
             oldValue = null
             buildString {
                 append('/').append(escapedVal).append('/')
-                if (okuri != null) {
+                if (okuri.isNotEmpty()) {
                     append('[').append(okuri).append('/').append(escapedVal).append("/]/")
                 }
             }
@@ -621,7 +639,7 @@ class Dictionary(context: Context) {
             cands.add(0, escapedVal)
 
             val okrs = entry.okuriBlocks
-            if (okuri != null) {
+            if (okuri.isNotEmpty()) {
                 var found = false
                 for (lst in okrs) {
                     if (lst[0] == okuri) {
@@ -647,13 +665,13 @@ class Dictionary(context: Context) {
      * ユーザー辞書から特定の見出し語に対応する特定の候補を削除します。
      * 削除の結果、エントリが空になった場合はエントリ自体を削除します。
      */
-    fun removeEntry(key: String, valStr: String, okuri: String?) {
-        val escapedVal = escape(valStr)!!
-        val entry = getUserDictEntry(key) ?: return
+    fun removeEntry(key: String, valStr: String, okuri: String, isRaw: Boolean = true) {
+        val escapedVal = if (isRaw) valStr else escape(valStr)!!
+        val entry = getDictionaryEntry(userDictDb, key) ?: return
 
         entry.candidates.remove(escapedVal)
 
-        if (okuri != null) {
+        if (okuri.isNotEmpty()) {
             val it = entry.okuriBlocks.iterator()
             while (it.hasNext()) {
                 val lst = it.next()
@@ -820,8 +838,8 @@ class Dictionary(context: Context) {
             append('/')
         }
 
-        private fun validateForOkuri(okurigana: String?, s: String, entry: DictionaryEntry): Boolean {
-            if (okurigana == null) return true
+        private fun validateForOkuri(okurigana: String, s: String, entry: DictionaryEntry): Boolean {
+            if (okurigana.isEmpty()) return true
             return entry.okuriBlocks.any { it[0] == okurigana && it.contains(s) }
         }
 

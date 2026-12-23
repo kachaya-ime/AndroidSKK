@@ -31,11 +31,6 @@ sealed interface SKKState {
      */
     val text: String?
 
-    /**
-     * 現在の状態を示すアイコンの種類。
-     */
-    val icon: SKKIcon
-
     // --- キー入力処理 ---
 
     /**
@@ -204,7 +199,6 @@ sealed interface SKKState {
         override val isTransient: Boolean = false
         override val isConverting: Boolean = false
         override val text: String? = null
-        override val icon: SKKIcon = SKKIcon.NONE
 
         override fun processKey(context: SKKEngine, code: Int): Boolean {
             val isSpace = code == ' '.code
@@ -223,7 +217,6 @@ sealed interface SKKState {
         override fun processShortcutAction(context: SKKEngine, action: ShortcutAction): Boolean = when (action) {
             ShortcutAction.RE_CONVERSION -> context.reConversion()
             ShortcutAction.CONVERT_PREV_WORD -> context.convertTextBeforeCursor()
-            ShortcutAction.CONVERT_NEXT_WORD -> context.convertTextAfterCursor()
             ShortcutAction.KANA_KEY -> {
                 context.handleKanaKey()
                 true
@@ -241,7 +234,7 @@ sealed interface SKKState {
             }
 
             ShortcutAction.FORWARD_DELETE -> {
-                context.sendDownUpKeyEvents(KeyEvent.KEYCODE_FORWARD_DEL)
+                context.deleteForward()
                 true
             }
 
@@ -404,9 +397,14 @@ sealed interface SKKState {
         override val isTransient: Boolean = true
         override val isConverting: Boolean = false
         override val text: String = "▽"
-        override val icon: SKKIcon = SKKIcon.NONE
 
-        override fun processKey(context: SKKEngine, code: Int): Boolean = false
+        override fun processKey(context: SKKEngine, code: Int): Boolean {
+            if (code == ' '.code) {
+                context.conversionStart()
+                return true
+            }
+            return false
+        }
 
         override fun processShortcutAction(context: SKKEngine, action: ShortcutAction): Boolean = when (action) {
             ShortcutAction.TOGGLE_KANA -> {
@@ -622,9 +620,14 @@ sealed interface SKKState {
         override val isTransient: Boolean = true
         override val isConverting: Boolean = false
         override val text: String = "▽"
-        override val icon: SKKIcon = SKKIcon.NONE
 
-        override fun processKey(context: SKKEngine, code: Int): Boolean = false
+        override fun processKey(context: SKKEngine, code: Int): Boolean {
+            if (code == ' '.code) {
+                context.conversionStart()
+                return true
+            }
+            return false
+        }
 
         override fun processShortcutAction(context: SKKEngine, action: ShortcutAction): Boolean = when (action) {
             ShortcutAction.KANA_KEY -> {
@@ -689,13 +692,14 @@ sealed interface SKKState {
         override fun handleBackKey(context: SKKEngine): Boolean = handleCancel(context)
 
         override fun processText(context: SKKEngine, text: String?, initial: Char, isUpper: Boolean) {
-            if (text == null) return
-            val currentOkr = context.okurigana
-            if (currentOkr == null) {
-                context.okurigana = text
-                context.setOkuriConsonant(initial.toString())
-            } else {
-                context.okurigana = currentOkr + text
+            if (!text.isNullOrEmpty() && initial != '\u0000') {
+                val currentOkr = context.okurigana
+                if (currentOkr == null) {
+                    context.okurigana = text
+                    context.setOkuriConsonant(initial.toString())
+                } else {
+                    context.okurigana = currentOkr + text
+                }
             }
         }
 
@@ -753,7 +757,6 @@ sealed interface SKKState {
         override val isTransient: Boolean = true
         override val isConverting: Boolean = true
         override val text: String = "▼"
-        override val icon: SKKIcon = SKKIcon.NONE
 
         override fun processKey(context: SKKEngine, code: Int): Boolean {
             when (code) {
@@ -778,12 +781,14 @@ sealed interface SKKState {
         }
 
         override fun processShortcutAction(context: SKKEngine, action: ShortcutAction): Boolean = when (action) {
-            ShortcutAction.CURSOR_DOWN -> {
+            ShortcutAction.CURSOR_DOWN,
+            ShortcutAction.NEXT_CANDIDATE -> {
                 context.chooseCandidate2D(1, 0)
                 true
             }
 
-            ShortcutAction.CURSOR_UP -> {
+            ShortcutAction.CURSOR_UP,
+            ShortcutAction.PREV_CANDIDATE -> {
                 context.chooseCandidate2D(-1, 0)
                 true
             }
@@ -923,7 +928,6 @@ sealed interface SKKState {
         override val isTransient: Boolean = true
         override val isConverting: Boolean = false
         override val text: String = "Aｱ"
-        override val icon: SKKIcon = SKKIcon.ABBREV
 
         override fun processKey(context: SKKEngine, code: Int): Boolean {
             val headword = context.headword
@@ -982,7 +986,9 @@ sealed interface SKKState {
             }
 
             ShortcutAction.DELETE_CHAR -> {
-                context.handleBackspace()
+                if (!context.handleBackspace()) {
+                    context.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                }
                 true
             }
 
@@ -1092,7 +1098,6 @@ sealed interface SKKState {
         override val isTransient: Boolean = true
         override val isConverting: Boolean = true
         override val text: String = "▼"
-        override val icon: SKKIcon = SKKIcon.NONE
 
         override fun processKey(context: SKKEngine, code: Int): Boolean {
             when (code) {
@@ -1114,12 +1119,14 @@ sealed interface SKKState {
         }
 
         override fun processShortcutAction(context: SKKEngine, action: ShortcutAction): Boolean = when (action) {
-            ShortcutAction.CURSOR_DOWN -> {
+            ShortcutAction.CURSOR_DOWN,
+            ShortcutAction.NEXT_CANDIDATE -> {
                 context.chooseCandidate2D(1, 0)
                 true
             }
 
-            ShortcutAction.CURSOR_UP -> {
+            ShortcutAction.CURSOR_UP,
+            ShortcutAction.PREV_CANDIDATE -> {
                 context.chooseCandidate2D(-1, 0)
                 true
             }
@@ -1242,7 +1249,6 @@ sealed interface SKKState {
         override val isTransient: Boolean = true
         override val isConverting: Boolean = true
         override val text: String = "▼"
-        override val icon: SKKIcon = SKKIcon.NONE
 
         override fun processKey(context: SKKEngine, code: Int): Boolean {
             when (code) {
@@ -1258,12 +1264,14 @@ sealed interface SKKState {
         }
 
         override fun processShortcutAction(context: SKKEngine, action: ShortcutAction): Boolean = when (action) {
-            ShortcutAction.CURSOR_DOWN -> {
+            ShortcutAction.CURSOR_DOWN,
+            ShortcutAction.NEXT_CANDIDATE -> {
                 context.chooseCandidate2D(1, 0)
                 true
             }
 
-            ShortcutAction.CURSOR_UP -> {
+            ShortcutAction.CURSOR_UP,
+            ShortcutAction.PREV_CANDIDATE -> {
                 context.chooseCandidate2D(-1, 0)
                 true
             }
@@ -1357,11 +1365,13 @@ sealed interface SKKState {
         override fun processBackspace(context: SKKEngine): Boolean = handleCancel(context)
 
         override fun afterBackspace(context: SKKEngine) {
+            context.restorePostConversion()
             context.reset()
             context.changeState(Direct)
         }
 
         override fun handleCancel(context: SKKEngine): Boolean {
+            context.restorePostConversion()
             context.reset()
             context.changeState(Direct)
             return true
